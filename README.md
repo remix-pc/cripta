@@ -1,4 +1,4 @@
-# cofre
+# cripta
 
 Field-level encryption for Java and JPA that is hard to get wrong. It's built on [Google Tink](https://developers.google.com/tink), so it implements no cryptography of its own.
 
@@ -6,7 +6,7 @@ Field-level encryption for Java and JPA that is hard to get wrong. It's built on
 @Entity @DynamicUpdate
 class Cliente {
   @Encrypted @Column(length = 512)
-  private String cpf;          // stored as "cofre1:ARNW...", read back as "123.456.789-09"
+  private String cpf;          // stored as "cripta1:ARNW...", read back as "123.456.789-09"
 }
 ```
 
@@ -20,8 +20,8 @@ class Cliente {
 
 ```xml
 <dependency>
-  <groupId>io.github.remixpc.cofre</groupId>
-  <artifactId>cofre-spring-boot-starter</artifactId>
+  <groupId>io.github.remixpc.cripta</groupId>
+  <artifactId>cripta-spring-boot-starter</artifactId>
   <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
@@ -29,20 +29,20 @@ class Cliente {
 Generate keys once and keep them in your secret manager:
 
 ```sh
-java -cp "cofre-core.jar:tink.jar:protobuf-java.jar" io.github.remixpc.cofre.Keygen
-# COFRE_MASTER_KEY=...    (32 random bytes, Base64)
-# COFRE_AEAD_KEYSET=...   (Tink keyset encrypted by the master key)
+java -cp "cripta-core.jar:tink.jar:protobuf-java.jar" io.github.remixpc.cripta.Keygen
+# CRIPTA_MASTER_KEY=...    (32 random bytes, Base64)
+# CRIPTA_AEAD_KEYSET=...   (Tink keyset encrypted by the master key)
 ```
 
-Set both as environment variables, or as `cofre.master-key` and `cofre.keysets.aead` (or `cofre.keysets.aead-file`). The app refuses to start if a keyset is missing. It also refuses a cleartext keyset unless `cofre.allow-cleartext-keyset=true`, which is meant for local development only.
+Set both as environment variables, or as `cripta.master-key` and `cripta.keysets.aead` (or `cripta.keysets.aead-file`). The app refuses to start if a keyset is missing. It also refuses a cleartext keyset unless `cripta.allow-cleartext-keyset=true`, which is meant for local development only.
 
-`/actuator/health/cofre` shows the number of keys and the primary key id. It never shows key material.
+`/actuator/health/cripta` shows the number of keys and the primary key id. It never shows key material.
 
 ## Limits
 
 - Encrypted fields can't appear in `where` clauses, because every encryption of the same value is different. Searchable blind indexes are planned for v0.2.
 - Use `@DynamicUpdate` on the entity. Without it, every update rewrites unchanged encrypted columns with fresh ciphertext.
-- Text columns grow to about `4/3 × (bytes + 33) + 7` characters. The default length is 1024.
+- Text columns grow to about `4/3 × (bytes + 33) + 8` characters. The default length is 1024.
 - **Protects against** leaked dumps and backups, SQL injection reads, and curious DBAs. **Doesn't protect against** a compromised application server, since keys live in its memory. It also doesn't stop values from being swapped between rows of the same column.
 
 ## Build

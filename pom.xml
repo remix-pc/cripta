@@ -4,18 +4,18 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>io.github.remixpc.cofre</groupId>
-  <artifactId>cofre-parent</artifactId>
+  <groupId>io.github.remixpc.cripta</groupId>
+  <artifactId>cripta-parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <name>cofre</name>
+  <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
 
   <modules>
-    <module>cofre-core</module>
-    <module>cofre-hibernate</module>
-    <module>cofre-spring-boot-starter</module>
-    <module>cofre-sample</module>
+    <module>cripta-core</module>
+    <module>cripta-hibernate</module>
+    <module>cripta-spring-boot-starter</module>
+    <module>cripta-sample</module>
   </modules>
 
   <properties>
@@ -28,18 +28,18 @@
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <groupId>io.github.remixpc.cofre</groupId>
-        <artifactId>cofre-core</artifactId>
+        <groupId>io.github.remixpc.cripta</groupId>
+        <artifactId>cripta-core</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cofre</groupId>
-        <artifactId>cofre-hibernate</artifactId>
+        <groupId>io.github.remixpc.cripta</groupId>
+        <artifactId>cripta-hibernate</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cofre</groupId>
-        <artifactId>cofre-spring-boot-starter</artifactId>
+        <groupId>io.github.remixpc.cripta</groupId>
+        <artifactId>cripta-spring-boot-starter</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

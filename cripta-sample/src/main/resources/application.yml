@@ -1,0 +1,10 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+# Keys come from CRIPTA_MASTER_KEY and CRIPTA_AEAD_KEYSET (see README).
+management:
+  endpoint:
+    health:
+      show-details: always
