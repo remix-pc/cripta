@@ -1,11 +1,13 @@
 package io.github.remixpc.cripta;
 
 /**
- * Prints a new master key and an AEAD keyset encrypted with it, ready for environment variables.
+ * Prints a new master key and one keyset per purpose, each encrypted with the master key, ready for environment
+ * variables.
  *
  * <pre>
- * java -cp cripta-core.jar:tink.jar:... io.github.remixpc.cripta.Keygen            # new master key + keyset
- * CRIPTA_MASTER_KEY=... java ... io.github.remixpc.cripta.Keygen                   # keyset for an existing master key
+ * java -cp ... io.github.remixpc.cripta.Keygen                 # new master key + all keysets
+ * CRIPTA_MASTER_KEY=... java ... Keygen                        # keysets for an existing master key
+ * java ... Keygen AEAD MAC                                     # only some purposes
  * </pre>
  *
  * Output goes to stdout: store it in a secret manager, never in git.
@@ -19,12 +21,13 @@ public final class Keygen {
         boolean newMaster = master == null || master.isBlank();
         if (newMaster) {
             master = MasterKey.generateBase64();
-        }
-        String keyset = Keysets.toEncryptedJson(Keysets.generate(Purpose.AEAD), MasterKey.fromBase64(master),
-                Purpose.AEAD);
-        if (newMaster) {
             System.out.println("CRIPTA_MASTER_KEY=" + master);
         }
-        System.out.println(Purpose.AEAD.envName() + "=" + keyset);
+        Purpose[] purposes = args.length == 0 ? Purpose.values()
+                : java.util.Arrays.stream(args).map(a -> Purpose.valueOf(a.toUpperCase())).toArray(Purpose[]::new);
+        for (Purpose purpose : purposes) {
+            String keyset = Keysets.toEncryptedJson(Keysets.generate(purpose), MasterKey.fromBase64(master), purpose);
+            System.out.println(purpose.envName() + "=" + keyset);
+        }
     }
 }

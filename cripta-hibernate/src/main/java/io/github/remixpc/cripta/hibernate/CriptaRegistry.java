@@ -1,29 +1,52 @@
 package io.github.remixpc.cripta.hibernate;
 
+import io.github.remixpc.cripta.BlindIndexer;
 import io.github.remixpc.cripta.CriptaException;
+import io.github.remixpc.cripta.DeterministicCipher;
 import io.github.remixpc.cripta.FieldCipher;
 
 /**
- * Hands the {@link FieldCipher} to the Hibernate types, which Hibernate instantiates itself.
- * The Spring Boot starter registers it automatically; without Spring call {@link #register(FieldCipher)} at startup,
+ * Hands the ciphers to the Hibernate types and listeners, which Hibernate instantiates itself.
+ * The Spring Boot starter registers them automatically; without Spring call the {@code register} methods at startup,
  * before the first entity is read or written.
  */
 public final class CriptaRegistry {
-    private static volatile FieldCipher cipher;
+    private static volatile FieldCipher fieldCipher;
+    private static volatile DeterministicCipher deterministicCipher;
+    private static volatile BlindIndexer blindIndexer;
 
     private CriptaRegistry() {
     }
 
-    public static void register(FieldCipher fieldCipher) {
-        cipher = fieldCipher;
+    public static void register(FieldCipher cipher) {
+        fieldCipher = cipher;
     }
 
-    static FieldCipher cipher() {
-        FieldCipher current = cipher;
-        if (current == null) {
-            throw new CriptaException("No FieldCipher registered. Add cripta-spring-boot-starter, "
-                    + "or call CriptaRegistry.register(...) before using @Encrypted entities.");
+    public static void register(DeterministicCipher cipher) {
+        deterministicCipher = cipher;
+    }
+
+    public static void register(BlindIndexer indexer) {
+        blindIndexer = indexer;
+    }
+
+    static FieldCipher fieldCipher() {
+        return require(fieldCipher, "FieldCipher", "AEAD");
+    }
+
+    static DeterministicCipher deterministicCipher() {
+        return require(deterministicCipher, "DeterministicCipher", "DAEAD");
+    }
+
+    static BlindIndexer blindIndexer() {
+        return require(blindIndexer, "BlindIndexer", "MAC");
+    }
+
+    private static <T> T require(T value, String what, String keyset) {
+        if (value == null) {
+            throw new CriptaException("No " + what + " registered. Configure the " + keyset + " keyset "
+                    + "(cripta-spring-boot-starter), or call CriptaRegistry.register(...) at startup.");
         }
-        return current;
+        return value;
     }
 }

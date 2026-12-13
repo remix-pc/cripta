@@ -2,14 +2,20 @@ package io.github.remixpc.cripta.spring;
 
 import com.google.crypto.tink.Aead;
 import com.google.crypto.tink.KeysetHandle;
+import io.github.remixpc.cripta.BlindIndexer;
 import io.github.remixpc.cripta.CriptaException;
+import io.github.remixpc.cripta.DeterministicCipher;
 import io.github.remixpc.cripta.FieldCipher;
 import io.github.remixpc.cripta.KeyProvider;
 import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.MasterKey;
+import io.github.remixpc.cripta.PasswordHasher;
 import io.github.remixpc.cripta.Purpose;
 import io.github.remixpc.cripta.StaticKeyProvider;
+import io.github.remixpc.cripta.StreamCipher;
+import io.github.remixpc.cripta.TokenService;
 import io.github.remixpc.cripta.hibernate.CriptaRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -18,6 +24,7 @@ import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
@@ -26,8 +33,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Creates the {@link KeyProvider} and {@link FieldCipher} from {@link CriptaProperties} and wires them into
- * Hibernate's {@code @Encrypted}. Fails at startup if keys are missing or unsafe.
+ * Creates the key provider and every cripta service from {@link CriptaProperties}, and wires them into Hibernate's
+ * {@code @Encrypted} and {@code @BlindIndex}. The AEAD keyset is required; the others enable their features.
+ * Fails at startup if keys are missing or unsafe.
  */
 @AutoConfiguration(beforeName = "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration")
 @EnableConfigurationProperties(CriptaProperties.class)
@@ -38,14 +46,18 @@ public class CriptaAutoConfiguration {
     public KeyProvider criptaKeyProvider(CriptaProperties properties, Environment env) {
         String master = firstNonBlank(properties.getMasterKey(), env.getProperty("CRIPTA_MASTER_KEY"));
         Aead masterKey = master == null ? null : MasterKey.fromBase64(master);
-        String json = firstNonBlank(properties.getKeysets().getAead(), readFile(properties.getKeysets().getAeadFile()),
-                env.getProperty(Purpose.AEAD.envName()));
-        if (json == null) {
-            throw new CriptaException("cripta: no AEAD keyset configured. Set cripta.keysets.aead, "
-                    + "cripta.keysets.aead-file or " + Purpose.AEAD.envName() + ".");
+        StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
+        for (Purpose purpose : Purpose.values()) {
+            String json = firstNonBlank(properties.getKeysets().json(purpose),
+                    readFile(properties.getKeysets().file(purpose)), env.getProperty(purpose.envName()));
+            if (json != null) {
+                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, properties.isAllowCleartextKeyset()));
+            } else if (purpose == Purpose.AEAD) {
+                throw new CriptaException("cripta: no AEAD keyset configured. Set cripta.keysets.aead, "
+                        + "cripta.keysets.aead-file or " + Purpose.AEAD.envName() + ".");
+            }
         }
-        KeysetHandle aead = Keysets.fromJson(json, Purpose.AEAD, masterKey, properties.isAllowCleartextKeyset());
-        return StaticKeyProvider.builder().keyset(Purpose.AEAD, aead).build();
+        return builder.build();
     }
 
     @Bean
@@ -56,13 +68,56 @@ public class CriptaAutoConfiguration {
         return cipher;
     }
 
-    /** Makes sure the cipher is registered before Hibernate builds the EntityManagerFactory. */
+    @Bean
+    @ConditionalOnMissingBean
+    @Conditional(OnKeysetCondition.Daead.class)
+    public DeterministicCipher criptaDeterministicCipher(KeyProvider keyProvider) {
+        DeterministicCipher cipher = new DeterministicCipher(keyProvider);
+        CriptaRegistry.register(cipher);
+        return cipher;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @Conditional(OnKeysetCondition.Mac.class)
+    public BlindIndexer criptaBlindIndexer(KeyProvider keyProvider) {
+        BlindIndexer indexer = new BlindIndexer(keyProvider);
+        CriptaRegistry.register(indexer);
+        return indexer;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @Conditional(OnKeysetCondition.Streaming.class)
+    public StreamCipher criptaStreamCipher(KeyProvider keyProvider) {
+        return new StreamCipher(keyProvider);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public TokenService criptaTokenService(KeyProvider keyProvider) {
+        return new TokenService(keyProvider);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PasswordHasher criptaPasswordHasher(CriptaProperties properties, Environment env) {
+        CriptaProperties.PasswordSettings p = properties.getPassword();
+        String pepper = firstNonBlank(p.getPepper(), env.getProperty("CRIPTA_PASSWORD_PEPPER"));
+        return new PasswordHasher(new PasswordHasher.Params(p.getMemoryKib(), p.getIterations(), p.getParallelism(),
+                32), pepper);
+    }
+
+    /** Makes sure the ciphers are registered before Hibernate builds the EntityManagerFactory. */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(HibernatePropertiesCustomizer.class)
     static class CriptaHibernateConfiguration {
         @Bean
-        HibernatePropertiesCustomizer criptaHibernatePropertiesCustomizer(FieldCipher fieldCipher) {
+        HibernatePropertiesCustomizer criptaHibernatePropertiesCustomizer(FieldCipher fieldCipher,
+                ObjectProvider<DeterministicCipher> deterministic, ObjectProvider<BlindIndexer> blindIndexer) {
             CriptaRegistry.register(fieldCipher);
+            deterministic.ifAvailable(CriptaRegistry::register);
+            blindIndexer.ifAvailable(CriptaRegistry::register);
             return properties -> {
             };
         }
@@ -76,13 +131,18 @@ public class CriptaAutoConfiguration {
         @ConditionalOnMissingBean(name = "criptaHealthIndicator")
         HealthIndicator criptaHealthIndicator(KeyProvider keyProvider, FieldCipher fieldCipher) {
             return () -> {
-                KeysetHandle aead = keyProvider.keyset(Purpose.AEAD);
                 boolean selfTest = "ok".equals(fieldCipher.decrypt(fieldCipher.encrypt("ok", "cripta.health"),
                         "cripta.health"));
-                return (selfTest ? Health.up() : Health.down())
-                        .withDetail("aeadKeys", aead.size())
-                        .withDetail("aeadPrimaryKeyId", aead.getPrimary().getId())
-                        .build();
+                Health.Builder health = selfTest ? Health.up() : Health.down();
+                for (Purpose purpose : Purpose.values()) {
+                    if (keyProvider.has(purpose)) {
+                        KeysetHandle handle = keyProvider.keyset(purpose);
+                        String name = purpose.name().toLowerCase();
+                        health.withDetail(name + "Keys", handle.size())
+                                .withDetail(name + "PrimaryKeyId", handle.getPrimary().getId());
+                    }
+                }
+                return health.build();
             };
         }
     }

@@ -47,6 +47,38 @@ class CriptaAutoConfigurationTest {
     }
 
     @Test
+    void optionalServicesFollowConfiguredKeysets() {
+        String master = MasterKey.generateBase64();
+        java.util.function.Function<Purpose, String> json = p -> Keysets.toEncryptedJson(Keysets.generate(p),
+                MasterKey.fromBase64(master), p);
+
+        runner.withPropertyValues("cripta.master-key=" + master, "cripta.keysets.aead=" + json.apply(Purpose.AEAD))
+                .run(ctx -> {
+                    assertThat(ctx).doesNotHaveBean(io.github.remixpc.cripta.DeterministicCipher.class)
+                            .doesNotHaveBean(io.github.remixpc.cripta.BlindIndexer.class)
+                            .doesNotHaveBean(io.github.remixpc.cripta.StreamCipher.class)
+                            .hasSingleBean(io.github.remixpc.cripta.TokenService.class)
+                            .hasSingleBean(io.github.remixpc.cripta.PasswordHasher.class);
+                });
+
+        runner.withPropertyValues("cripta.master-key=" + master,
+                        "cripta.keysets.aead=" + json.apply(Purpose.AEAD),
+                        "cripta.keysets.daead=" + json.apply(Purpose.DAEAD),
+                        "cripta.keysets.mac=" + json.apply(Purpose.MAC),
+                        "cripta.keysets.streaming=" + json.apply(Purpose.STREAMING),
+                        "cripta.password.memory-kib=32768")
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(io.github.remixpc.cripta.DeterministicCipher.class)
+                            .hasSingleBean(io.github.remixpc.cripta.BlindIndexer.class)
+                            .hasSingleBean(io.github.remixpc.cripta.StreamCipher.class);
+                    assertThat(ctx.getBean(io.github.remixpc.cripta.PasswordHasher.class).hash("x"))
+                            .contains("m=32768");
+                    assertThat(ctx.getBean("criptaHealthIndicator", HealthIndicator.class).health().getDetails())
+                            .containsKeys("aeadKeys", "daeadKeys", "macKeys", "streamingKeys");
+                });
+    }
+
+    @Test
     void failsWithoutKeyset() {
         runner.run(ctx -> assertThat(ctx).hasFailed()
                 .getFailure().rootCause().hasMessageContaining("no AEAD keyset"));

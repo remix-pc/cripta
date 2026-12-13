@@ -7,14 +7,29 @@ import com.google.crypto.tink.Parameters;
 import com.google.crypto.tink.TinkJsonProtoKeysetFormat;
 import com.google.crypto.tink.aead.AeadConfig;
 import com.google.crypto.tink.aead.PredefinedAeadParameters;
+import com.google.crypto.tink.daead.DeterministicAeadConfig;
+import com.google.crypto.tink.daead.PredefinedDeterministicAeadParameters;
+import com.google.crypto.tink.mac.HmacParameters;
+import com.google.crypto.tink.mac.MacConfig;
+import com.google.crypto.tink.streamingaead.PredefinedStreamingAeadParameters;
+import com.google.crypto.tink.streamingaead.StreamingAeadConfig;
 
 import java.security.GeneralSecurityException;
 
 /** Generate, rotate, serialize and load Tink keysets in JSON format. */
 public final class Keysets {
+    private static final Parameters HMAC_SHA256_NO_PREFIX;
+
     static {
         try {
-            AeadConfig.register();
+            register();
+            // No key-id prefix on tags: blind indexes and token tags stay short, and verification still tries
+            // every key in the keyset, so tokens signed before a rotation keep verifying.
+            HMAC_SHA256_NO_PREFIX = HmacParameters.builder()
+                    .setKeySizeBytes(32).setTagSizeBytes(32)
+                    .setHashType(HmacParameters.HashType.SHA256)
+                    .setVariant(HmacParameters.Variant.NO_PREFIX)
+                    .build();
         } catch (GeneralSecurityException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -23,9 +38,20 @@ public final class Keysets {
     private Keysets() {
     }
 
+    /** Registers every Tink primitive cripta uses. Idempotent. */
+    static void register() throws GeneralSecurityException {
+        AeadConfig.register();
+        DeterministicAeadConfig.register();
+        MacConfig.register();
+        StreamingAeadConfig.register();
+    }
+
     static Parameters parametersFor(Purpose purpose) {
         return switch (purpose) {
             case AEAD -> PredefinedAeadParameters.AES256_GCM;
+            case DAEAD -> PredefinedDeterministicAeadParameters.AES256_SIV;
+            case MAC -> HMAC_SHA256_NO_PREFIX;
+            case STREAMING -> PredefinedStreamingAeadParameters.AES256_GCM_HKDF_4KB;
         };
     }
 
@@ -41,6 +67,9 @@ public final class Keysets {
     /**
      * Adds a new key and makes it primary. Old keys stay, so data encrypted with them still decrypts.
      * New data is encrypted with the new key.
+     *
+     * <p>Careful with {@link Purpose#DAEAD} and {@link Purpose#MAC}: equality searches (deterministic columns, blind
+     * indexes) only match values produced with the same key, so rows must be re-encrypted or re-indexed after rotating.
      */
     public static KeysetHandle rotate(KeysetHandle current, Purpose purpose) {
         try {

@@ -23,7 +23,7 @@ public final class StaticKeyProvider implements KeyProvider {
         KeysetHandle handle = keysets.get(purpose);
         if (handle == null) {
             throw new CriptaException("No keyset configured for purpose " + purpose
-                    + " (set " + purpose.envName() + " or cripta.keysets." + purpose.name().toLowerCase() + ")");
+                    + " (set " + purpose.envName() + " or " + purpose.propertyName() + ")");
         }
         return handle;
     }

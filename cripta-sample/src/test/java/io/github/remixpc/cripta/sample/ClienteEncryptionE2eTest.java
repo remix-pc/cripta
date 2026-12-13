@@ -1,14 +1,19 @@
 package io.github.remixpc.cripta.sample;
 
+import io.github.remixpc.cripta.FieldCipher;
 import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.MasterKey;
+import io.github.remixpc.cripta.PasswordHasher;
 import io.github.remixpc.cripta.Purpose;
+import io.github.remixpc.cripta.StreamCipher;
+import io.github.remixpc.cripta.TokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -16,7 +21,16 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @Testcontainers
@@ -27,73 +41,124 @@ class ClienteEncryptionE2eTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     static final String MASTER = MasterKey.generateBase64();
+    static final AtomicInteger SEQ = new AtomicInteger();
 
     @DynamicPropertySource
     static void keys(DynamicPropertyRegistry registry) {
         registry.add("cripta.master-key", () -> MASTER);
-        registry.add("cripta.keysets.aead", () -> Keysets.toEncryptedJson(
-                Keysets.generate(Purpose.AEAD), MasterKey.fromBase64(MASTER), Purpose.AEAD));
+        for (Purpose p : Purpose.values()) {
+            String json = Keysets.toEncryptedJson(Keysets.generate(p), MasterKey.fromBase64(MASTER), p);
+            registry.add(p.propertyName(), () -> json);
+        }
     }
 
-    @Autowired
-    ClienteRepository repository;
+    @Autowired ClienteRepository repository;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired HealthIndicator criptaHealthIndicator;
+    @Autowired FieldCipher cipher;
+    @Autowired PasswordHasher passwords;
+    @Autowired TokenService tokens;
+    @Autowired StreamCipher streams;
 
-    @Autowired
-    JdbcTemplate jdbc;
+    private String raw(String column, Long id) {
+        return jdbc.queryForObject("select " + column + " from cliente where id = ?", String.class, id);
+    }
 
-    @Autowired
-    HealthIndicator criptaHealthIndicator;
-
-    @Autowired
-    io.github.remixpc.cripta.FieldCipher cipher;
-
-    /** Regression: a shared type instance used to encrypt every column with the last column's context. */
-    @Test
-    void eachColumnHasItsOwnContext() {
-        Long id = repository.save(new Cliente("Ana", "123.456.789-09", "(11) 91234-5678")).getId();
-        String cpf = jdbc.queryForObject("select cpf from cliente where id = ?", String.class, id);
-        String telefone = jdbc.queryForObject("select telefone from cliente where id = ?", String.class, id);
-
-        assertThat(cipher.decrypt(cpf, "Cliente.cpf")).isEqualTo("123.456.789-09");
-        assertThat(cipher.decrypt(telefone, "Cliente.telefone")).isEqualTo("(11) 91234-5678");
+    private Cliente novo(String nome, String cpf) {
+        Cliente c = new Cliente(nome, cpf, "(11) 98765-4321");
+        c.setEmail(nome.toLowerCase() + SEQ.incrementAndGet() + "@Exemplo.com");
+        c.setCartaoSus("898" + SEQ.incrementAndGet());
+        return c;
     }
 
     @Test
     void databaseOnlySeesCiphertext() {
-        Cliente cliente = new Cliente("Maria", "123.456.789-09", "(11) 98765-4321");
+        Cliente cliente = novo("Maria", "123.456.789-09");
         cliente.setDocumento("RG 12.345.678-9".getBytes());
+        cliente.setNascimento(LocalDate.of(1990, 5, 17));
         Long id = repository.save(cliente).getId();
 
-        String cpf = jdbc.queryForObject("select cpf from cliente where id = ?", String.class, id);
-        String telefone = jdbc.queryForObject("select telefone from cliente where id = ?", String.class, id);
+        assertThat(raw("cpf", id)).startsWith("cripta1:").doesNotContain("123.456");
+        assertThat(raw("telefone", id)).startsWith("cripta1:").doesNotContain("98765");
+        assertThat(raw("nascimento", id)).startsWith("cripta1:").doesNotContain("1990");
+        assertThat(raw("cartao_sus", id)).startsWith("cripta1d:");
         byte[] documento = jdbc.queryForObject("select documento from cliente where id = ?", byte[].class, id);
-
-        assertThat(cpf).startsWith("cripta1:").doesNotContain("123.456");
-        assertThat(telefone).startsWith("cripta1:").doesNotContain("98765");
         assertThat(new String(documento)).doesNotContain("12.345");
 
         Cliente loaded = repository.findById(id).orElseThrow();
         assertThat(loaded.getCpf()).isEqualTo("123.456.789-09");
-        assertThat(loaded.getTelefone()).isEqualTo("(11) 98765-4321");
+        assertThat(loaded.getNascimento()).isEqualTo(LocalDate.of(1990, 5, 17));
         assertThat(new String(loaded.getDocumento())).isEqualTo("RG 12.345.678-9");
         assertThat(loaded.toString()).contains("***.***.***-09").doesNotContain("123.456");
     }
 
+    /** Regression: a shared type instance used to encrypt every column with the last column's context. */
+    @Test
+    void eachColumnHasItsOwnContext() {
+        Long id = repository.save(novo("Ana", "123.456.789-09")).getId();
+
+        assertThat(cipher.decrypt(raw("cpf", id), "Cliente.cpf")).isEqualTo("123.456.789-09");
+        assertThat(cipher.decrypt(raw("telefone", id), "Cliente.telefone")).isEqualTo("(11) 98765-4321");
+    }
+
     @Test
     void updatingNameKeepsEncryptedColumnsUntouched() {
-        Long id = repository.save(new Cliente("João", "111.222.333-44", null)).getId();
-        String before = jdbc.queryForObject("select cpf from cliente where id = ?", String.class, id);
+        Long id = repository.save(novo("João", "111.222.333-44")).getId();
+        String before = raw("cpf", id);
 
         Cliente cliente = repository.findById(id).orElseThrow();
         cliente.setNome("João Silva");
         repository.save(cliente);
 
-        assertThat(jdbc.queryForObject("select cpf from cliente where id = ?", String.class, id)).isEqualTo(before);
-        assertThat(jdbc.queryForObject("select telefone from cliente where id = ?", String.class, id)).isNull();
+        assertThat(raw("cpf", id)).isEqualTo(before);
     }
 
     @Test
-    void healthIsUp() {
-        assertThat(criptaHealthIndicator.health().getStatus()).isEqualTo(Status.UP);
+    void findsByEmailCaseInsensitivelyThroughBlindIndex() {
+        Cliente c = novo("Bia", "1");
+        c.setEmail("Bia.Souza@Exemplo.com");
+        Long id = repository.save(c).getId();
+
+        assertThat(raw("email", id)).startsWith("cripta1:");
+        assertThat(repository.findByEmail("  bia.souza@exemplo.COM")).map(Cliente::getId).contains(id);
+        assertThat(repository.findByEmail("outra@exemplo.com")).isEmpty();
+    }
+
+    @Test
+    void findsAndEnforcesUniquenessOnDeterministicColumn() {
+        Cliente c = novo("Caio", "2");
+        c.setCartaoSus("898001234567890");
+        Long id = repository.save(c).getId();
+
+        assertThat(repository.findByCartaoSus("898001234567890")).map(Cliente::getId).contains(id);
+
+        Cliente dup = novo("Duda", "3");
+        dup.setCartaoSus("898001234567890");
+        assertThatThrownBy(() -> repository.saveAndFlush(dup)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void passwordsTokensAndFilesWork() throws Exception {
+        String hash = passwords.hash("senha forte 123");
+        assertThat(hash).startsWith("$argon2id$");
+        assertThat(passwords.verify("senha forte 123", hash)).isTrue();
+
+        String link = tokens.sign("cliente:7", Instant.now().plusSeconds(600), "reset-password");
+        assertThat(tokens.verify(link, "reset-password")).isEqualTo("cliente:7");
+
+        ByteArrayOutputStream enc = new ByteArrayOutputStream();
+        try (OutputStream out = streams.encrypting(enc, "laudos/7")) {
+            out.write("laudo confidencial".getBytes());
+        }
+        try (InputStream in = streams.decrypting(new ByteArrayInputStream(enc.toByteArray()), "laudos/7")) {
+            assertThat(new String(in.readAllBytes())).isEqualTo("laudo confidencial");
+        }
+    }
+
+    @Test
+    void healthIsUpAndListsAllKeysets() {
+        var health = criptaHealthIndicator.health();
+        assertThat(health.getStatus()).isEqualTo(Status.UP);
+        assertThat(health.getDetails()).containsKeys("aeadKeys", "daeadKeys", "macKeys", "streamingKeys");
     }
 }
