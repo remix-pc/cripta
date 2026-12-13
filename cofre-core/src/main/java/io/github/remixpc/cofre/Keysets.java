@@ -1,0 +1,102 @@
+package io.github.remixpc.cofre;
+
+import com.google.crypto.tink.Aead;
+import com.google.crypto.tink.InsecureSecretKeyAccess;
+import com.google.crypto.tink.KeysetHandle;
+import com.google.crypto.tink.Parameters;
+import com.google.crypto.tink.TinkJsonProtoKeysetFormat;
+import com.google.crypto.tink.aead.AeadConfig;
+import com.google.crypto.tink.aead.PredefinedAeadParameters;
+
+import java.security.GeneralSecurityException;
+
+/** Generate, rotate, serialize and load Tink keysets in JSON format. */
+public final class Keysets {
+    static {
+        try {
+            AeadConfig.register();
+        } catch (GeneralSecurityException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private Keysets() {
+    }
+
+    static Parameters parametersFor(Purpose purpose) {
+        return switch (purpose) {
+            case AEAD -> PredefinedAeadParameters.AES256_GCM;
+        };
+    }
+
+    /** A new keyset with one random key. */
+    public static KeysetHandle generate(Purpose purpose) {
+        try {
+            return KeysetHandle.generateNew(parametersFor(purpose));
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not generate keyset for " + purpose, e);
+        }
+    }
+
+    /**
+     * Adds a new key and makes it primary. Old keys stay, so data encrypted with them still decrypts.
+     * New data is encrypted with the new key.
+     */
+    public static KeysetHandle rotate(KeysetHandle current, Purpose purpose) {
+        try {
+            return KeysetHandle.newBuilder(current)
+                    .addEntry(KeysetHandle.generateEntryFromParameters(parametersFor(purpose))
+                            .withRandomId().makePrimary())
+                    .build();
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not rotate keyset for " + purpose, e);
+        }
+    }
+
+    /** Serializes a keyset encrypted with the master key (safe to store in config or a file). */
+    public static String toEncryptedJson(KeysetHandle handle, Aead masterKey, Purpose purpose) {
+        try {
+            return TinkJsonProtoKeysetFormat.serializeEncryptedKeyset(handle, masterKey, purpose.keysetAssociatedData());
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not serialize keyset for " + purpose, e);
+        }
+    }
+
+    /** Serializes a keyset in cleartext. Only for local development and tests. */
+    public static String toCleartextJson(KeysetHandle handle) {
+        try {
+            return TinkJsonProtoKeysetFormat.serializeKeyset(handle, InsecureSecretKeyAccess.get());
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not serialize keyset", e);
+        }
+    }
+
+    /**
+     * Loads a keyset from JSON.
+     *
+     * @param masterKey      KEK that encrypted the keyset; if null the JSON must be a cleartext keyset
+     * @param allowCleartext must be true to accept a cleartext keyset (development only)
+     */
+    public static KeysetHandle fromJson(String json, Purpose purpose, Aead masterKey, boolean allowCleartext) {
+        if (json == null || json.isBlank()) {
+            throw new CofreException("Keyset for " + purpose + " is empty");
+        }
+        try {
+            if (masterKey != null) {
+                return TinkJsonProtoKeysetFormat.parseEncryptedKeyset(json, masterKey, purpose.keysetAssociatedData());
+            }
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not decrypt keyset for " + purpose
+                    + " (wrong master key, or keyset belongs to another purpose)", e);
+        }
+        if (!allowCleartext) {
+            throw new CofreException("Keyset for " + purpose + " is not encrypted and no master key is configured."
+                    + " Set a master key, or allow cleartext keysets for local development only.");
+        }
+        try {
+            return TinkJsonProtoKeysetFormat.parseKeyset(json, InsecureSecretKeyAccess.get());
+        } catch (GeneralSecurityException e) {
+            throw new CofreException("Could not parse keyset for " + purpose, e);
+        }
+    }
+}
