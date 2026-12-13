@@ -26,11 +26,51 @@ public class CriptaProperties {
     /** Base64-encoded 32-byte key that encrypts the keysets. Falls back to CRIPTA_MASTER_KEY. */
     private String masterKey;
 
+    /**
+     * Master key in a KMS, e.g. aws-kms://..., gcp-kms://... or vault-transit://key. Wins over master-key. Needs the
+     * matching cripta-kms-* module. Falls back to CRIPTA_KMS_URI.
+     */
+    private String kmsUri;
+
     /** Accept keysets stored in cleartext. Development only. */
     private boolean allowCleartextKeyset;
 
     private final KeysetSource keysets = new KeysetSource();
     private final PasswordSettings password = new PasswordSettings();
+    private final SubjectSettings subjects = new SubjectSettings();
+
+    public String getKmsUri() {
+        return kmsUri;
+    }
+
+    public void setKmsUri(String kmsUri) {
+        this.kmsUri = kmsUri;
+    }
+
+    public SubjectSettings getSubjects() {
+        return subjects;
+    }
+
+    /** Per-person keys for crypto-shredding ({@code SubjectCipher}). Needs a DataSource. */
+    public static class SubjectSettings {
+        /** Create the SubjectCipher bean. */
+        private boolean enabled;
+        /** Table that holds the encrypted per-person keys. */
+        private String table = "cripta_subject_key";
+        /** Create the table on startup if it is missing. */
+        private boolean createTable = true;
+        /** How long a node keeps a key in memory; a forgotten person stays readable on other nodes up to this long. */
+        private java.time.Duration cacheTtl = java.time.Duration.ofSeconds(60);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getTable() { return table; }
+        public void setTable(String table) { this.table = table; }
+        public boolean isCreateTable() { return createTable; }
+        public void setCreateTable(boolean createTable) { this.createTable = createTable; }
+        public java.time.Duration getCacheTtl() { return cacheTtl; }
+        public void setCacheTtl(java.time.Duration cacheTtl) { this.cacheTtl = cacheTtl; }
+    }
 
     public String getMasterKey() {
         return masterKey;
@@ -128,7 +168,7 @@ public class CriptaProperties {
 
     @Override
     public String toString() {
-        return "CriptaProperties[masterKey=" + (masterKey == null ? "unset" : "***")
+        return "CriptaProperties[masterKey=" + (masterKey == null ? "unset" : "***") + ", kmsUri=" + kmsUri
                 + ", allowCleartextKeyset=" + allowCleartextKeyset + "]";
     }
 }

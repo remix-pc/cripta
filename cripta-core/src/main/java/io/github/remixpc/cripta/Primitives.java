@@ -19,6 +19,14 @@ final class Primitives {
         }
     }
 
+    /** Key id in a Tink ciphertext with the TINK output prefix (0x01 + 4-byte id), or -1. */
+    static int tinkKeyId(byte[] ciphertext, int offset) {
+        if (ciphertext == null || ciphertext.length < offset + 5 || ciphertext[offset] != 0x01) {
+            return -1;
+        }
+        return java.nio.ByteBuffer.wrap(ciphertext, offset + 1, 4).getInt();
+    }
+
     /**
      * {@code "cripta1|<domain>|<len>:<context>"}: the length prefix keeps contexts containing {@code |} from colliding.
      */

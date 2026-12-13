@@ -21,9 +21,11 @@ public final class DeterministicCipher {
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
 
     private final DeterministicAead daead;
+    private final int primaryKeyId;
 
     public DeterministicCipher(KeyProvider keys) {
         this.daead = Primitives.get(keys, Purpose.DAEAD, DeterministicAead.class);
+        this.primaryKeyId = keys.keyset(Purpose.DAEAD).getPrimary().getId();
     }
 
     public String encrypt(String plaintext, String context) {
@@ -54,6 +56,17 @@ public final class DeterministicCipher {
             throw new CriptaException("Decryption failed for context '" + context
                     + "' (wrong key, wrong context or tampered value)");
         }
+    }
+
+    /** True if the value is in deterministic format. */
+    public static boolean isEncrypted(String stored) {
+        return stored != null && stored.startsWith(TEXT_PREFIX);
+    }
+
+    /** True if the value was encrypted with the current primary key (see {@link FieldCipher#usesPrimaryKey}). */
+    public boolean usesPrimaryKey(String stored) {
+        return isEncrypted(stored)
+                && Primitives.tinkKeyId(B64D.decode(stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
     }
 
     @Override

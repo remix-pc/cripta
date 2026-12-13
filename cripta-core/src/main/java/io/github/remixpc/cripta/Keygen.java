@@ -7,6 +7,7 @@ package io.github.remixpc.cripta;
  * <pre>
  * java -cp ... io.github.remixpc.cripta.Keygen                 # new master key + all keysets
  * CRIPTA_MASTER_KEY=... java ... Keygen                        # keysets for an existing master key
+ * CRIPTA_KMS_URI=aws-kms://... java ... Keygen                 # master key in a KMS
  * java ... Keygen AEAD MAC                                     # only some purposes
  * </pre>
  *
@@ -17,16 +18,16 @@ public final class Keygen {
     }
 
     public static void main(String[] args) {
-        String master = System.getenv("CRIPTA_MASTER_KEY");
-        boolean newMaster = master == null || master.isBlank();
-        if (newMaster) {
-            master = MasterKey.generateBase64();
+        com.google.crypto.tink.Aead masterKey = EnvKeyProvider.masterKey(System.getenv());
+        if (masterKey == null) {
+            String master = MasterKey.generateBase64();
             System.out.println("CRIPTA_MASTER_KEY=" + master);
+            masterKey = MasterKey.fromBase64(master);
         }
         Purpose[] purposes = args.length == 0 ? Purpose.values()
                 : java.util.Arrays.stream(args).map(a -> Purpose.valueOf(a.toUpperCase())).toArray(Purpose[]::new);
         for (Purpose purpose : purposes) {
-            String keyset = Keysets.toEncryptedJson(Keysets.generate(purpose), MasterKey.fromBase64(master), purpose);
+            String keyset = Keysets.toEncryptedJson(Keysets.generate(purpose), masterKey, purpose);
             System.out.println(purpose.envName() + "=" + keyset);
         }
     }

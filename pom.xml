@@ -6,7 +6,7 @@
 
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>0.2.0-SNAPSHOT</version>
+  <version>0.3.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
@@ -15,6 +15,10 @@
     <module>cripta-core</module>
     <module>cripta-hibernate</module>
     <module>cripta-spring-boot-starter</module>
+    <module>cripta-kms-aws</module>
+    <module>cripta-kms-gcp</module>
+    <module>cripta-kms-vault</module>
+    <module>cripta-cli</module>
     <module>cripta-sample</module>
   </modules>
 
@@ -24,6 +28,9 @@
     <spring-boot.version>4.2.0</spring-boot.version>
     <tink.version>1.24.0</tink.version>
     <password4j.version>1.8.4</password4j.version>
+    <tink-awskms.version>2.2.0</tink-awskms.version>
+    <tink-gcpkms.version>1.12.0</tink-gcpkms.version>
+    <picocli.version>4.7.7</picocli.version>
   </properties>
 
   <dependencyManagement>

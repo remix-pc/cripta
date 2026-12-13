@@ -57,6 +57,20 @@ public final class MasterKey {
         }
     }
 
+    /**
+     * A master key held by a KMS, e.g. {@code aws-kms://arn:aws:kms:...}, {@code gcp-kms://projects/...} or
+     * {@code vault-transit://cripta}. The matching {@code cripta-kms-*} module must be on the classpath.
+     */
+    public static Aead fromKms(String keyUri) {
+        for (KmsProvider provider : java.util.ServiceLoader.load(KmsProvider.class)) {
+            if (provider.supports(keyUri)) {
+                return provider.aead(keyUri);
+            }
+        }
+        throw new CriptaException("No KMS module supports " + keyUri.replaceAll("//.*", "//...")
+                + ". Add cripta-kms-aws, cripta-kms-gcp or cripta-kms-vault.");
+    }
+
     /** Generates a new random master key, Base64-encoded. */
     public static String generateBase64() {
         byte[] raw = new byte[32];

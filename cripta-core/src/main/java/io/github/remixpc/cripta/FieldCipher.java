@@ -32,11 +32,13 @@ public final class FieldCipher {
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
 
     private final Aead aead;
+    private final int primaryKeyId;
 
     public FieldCipher(KeyProvider keys) {
         try {
             AeadConfig.register();
             this.aead = keys.keyset(Purpose.AEAD).getPrimitive(RegistryConfiguration.get(), Aead.class);
+            this.primaryKeyId = keys.keyset(Purpose.AEAD).getPrimary().getId();
         } catch (GeneralSecurityException e) {
             throw new CriptaException("Could not create AEAD primitive", e);
         }
@@ -98,6 +100,21 @@ public final class FieldCipher {
             throw new CriptaException("Value for context '" + context + "' is not in cripta binary format");
         }
         return open(Arrays.copyOfRange(stored, 1, stored.length), context);
+    }
+
+    /**
+     * True if the value was encrypted with the current primary key. False means it was encrypted with an older key
+     * and should be re-encrypted after a rotation.
+     */
+    public boolean usesPrimaryKey(String stored) {
+        return isEncrypted(stored)
+                && Primitives.tinkKeyId(B64D.decode(stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
+    }
+
+    /** Binary variant of {@link #usesPrimaryKey(String)}. */
+    public boolean usesPrimaryKey(byte[] stored) {
+        return stored != null && stored.length > 1 && stored[0] == BINARY_VERSION
+                && Primitives.tinkKeyId(stored, 1) == primaryKeyId;
     }
 
     /** True if the text looks like a value produced by this class (useful when migrating plaintext columns). */

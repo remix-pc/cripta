@@ -3,6 +3,9 @@ package io.github.remixpc.cripta.spring;
 import com.google.crypto.tink.Aead;
 import com.google.crypto.tink.KeysetHandle;
 import io.github.remixpc.cripta.BlindIndexer;
+import io.github.remixpc.cripta.ColumnMigrator;
+import io.github.remixpc.cripta.JdbcSubjectKeyStore;
+import io.github.remixpc.cripta.SubjectCipher;
 import io.github.remixpc.cripta.CriptaException;
 import io.github.remixpc.cripta.DeterministicCipher;
 import io.github.remixpc.cripta.FieldCipher;
@@ -17,6 +20,8 @@ import io.github.remixpc.cripta.TokenService;
 import io.github.remixpc.cripta.hibernate.CriptaRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -31,21 +36,25 @@ import org.springframework.core.env.Environment;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import javax.sql.DataSource;
 
 /**
  * Creates the key provider and every cripta service from {@link CriptaProperties}, and wires them into Hibernate's
  * {@code @Encrypted} and {@code @BlindIndex}. The AEAD keyset is required; the others enable their features.
  * Fails at startup if keys are missing or unsafe.
  */
-@AutoConfiguration(beforeName = "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration")
+@AutoConfiguration(beforeName = "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
+        afterName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 @EnableConfigurationProperties(CriptaProperties.class)
 public class CriptaAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
     public KeyProvider criptaKeyProvider(CriptaProperties properties, Environment env) {
+        String kms = firstNonBlank(properties.getKmsUri(), env.getProperty("CRIPTA_KMS_URI"));
         String master = firstNonBlank(properties.getMasterKey(), env.getProperty("CRIPTA_MASTER_KEY"));
-        Aead masterKey = master == null ? null : MasterKey.fromBase64(master);
+        Aead masterKey = kms != null ? MasterKey.fromKms(kms) : master == null ? null : MasterKey.fromBase64(master);
         StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
         for (Purpose purpose : Purpose.values()) {
             String json = firstNonBlank(properties.getKeysets().json(purpose),
@@ -106,6 +115,34 @@ public class CriptaAutoConfiguration {
         String pepper = firstNonBlank(p.getPepper(), env.getProperty("CRIPTA_PASSWORD_PEPPER"));
         return new PasswordHasher(new PasswordHasher.Params(p.getMemoryKib(), p.getIterations(), p.getParallelism(),
                 32), pepper);
+    }
+
+    /** Database jobs and per-person keys; need a DataSource. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(DataSource.class)
+    @ConditionalOnBean(DataSource.class)
+    static class Jdbc {
+        /** Re-encrypt and reindex jobs; call from an admin endpoint or a one-off runner after a rotation. */
+        @Bean
+        @ConditionalOnMissingBean
+        public ColumnMigrator criptaColumnMigrator(DataSource dataSource, FieldCipher fieldCipher,
+                                                   ObjectProvider<DeterministicCipher> deterministic,
+                                                   ObjectProvider<BlindIndexer> blindIndexer) {
+            return new ColumnMigrator(dataSource::getConnection, fieldCipher, deterministic.getIfAvailable(),
+                    blindIndexer.getIfAvailable(), 500);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        @ConditionalOnBooleanProperty("cripta.subjects.enabled")
+        public SubjectCipher criptaSubjectCipher(DataSource dataSource, KeyProvider keys, CriptaProperties properties) {
+            CriptaProperties.SubjectSettings s = properties.getSubjects();
+            JdbcSubjectKeyStore store = new JdbcSubjectKeyStore(dataSource::getConnection, s.getTable());
+            if (s.isCreateTable()) {
+                store.createTableIfMissing();
+            }
+            return new SubjectCipher(keys, store, s.getCacheTtl(), Clock.systemUTC());
+        }
     }
 
     /** Makes sure the ciphers are registered before Hibernate builds the EntityManagerFactory. */

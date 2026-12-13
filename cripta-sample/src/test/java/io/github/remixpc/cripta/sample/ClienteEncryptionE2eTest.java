@@ -46,6 +46,7 @@ class ClienteEncryptionE2eTest {
     @DynamicPropertySource
     static void keys(DynamicPropertyRegistry registry) {
         registry.add("cripta.master-key", () -> MASTER);
+        registry.add("cripta.subjects.enabled", () -> "true");
         for (Purpose p : Purpose.values()) {
             String json = Keysets.toEncryptedJson(Keysets.generate(p), MasterKey.fromBase64(MASTER), p);
             registry.add(p.propertyName(), () -> json);
@@ -59,6 +60,8 @@ class ClienteEncryptionE2eTest {
     @Autowired PasswordHasher passwords;
     @Autowired TokenService tokens;
     @Autowired StreamCipher streams;
+    @Autowired io.github.remixpc.cripta.ColumnMigrator migrator;
+    @Autowired io.github.remixpc.cripta.SubjectCipher subjects;
 
     private String raw(String column, Long id) {
         return jdbc.queryForObject("select " + column + " from cliente where id = ?", String.class, id);
@@ -153,6 +156,31 @@ class ClienteEncryptionE2eTest {
         try (InputStream in = streams.decrypting(new ByteArrayInputStream(enc.toByteArray()), "laudos/7")) {
             assertThat(new String(in.readAllBytes())).isEqualTo("laudo confidencial");
         }
+    }
+
+    /** Adopting cripta on a table that already has plaintext data. */
+    @Test
+    void migratorEncryptsExistingPlaintextRows() throws Exception {
+        Long id = repository.save(novo("Eva", "999")).getId();
+        jdbc.update("update cliente set cpf = ? where id = ?", "555.666.777-88", id);
+
+        var result = migrator.reencrypt(new io.github.remixpc.cripta.ColumnMigrator.ReencryptSpec("cliente", "id",
+                "cpf", "Cliente.cpf", io.github.remixpc.cripta.ColumnMigrator.Mode.RANDOMIZED, false, true));
+
+        assertThat(result.updated()).isEqualTo(1);
+        assertThat(raw("cpf", id)).startsWith("cripta1:");
+        assertThat(repository.findById(id).orElseThrow().getCpf()).isEqualTo("555.666.777-88");
+    }
+
+    @Test
+    void forgettingAPersonMakesTheirDataUnreadable() {
+        String laudo = subjects.encrypt("cliente-42", "diagnóstico sigiloso", "Laudo.texto");
+        assertThat(jdbc.queryForObject("select count(*) from cripta_subject_key", Integer.class)).isPositive();
+
+        subjects.forget("cliente-42");
+
+        assertThatThrownBy(() -> subjects.decrypt("cliente-42", laudo, "Laudo.texto"))
+                .isInstanceOf(io.github.remixpc.cripta.SubjectCipher.SubjectForgottenException.class);
     }
 
     @Test

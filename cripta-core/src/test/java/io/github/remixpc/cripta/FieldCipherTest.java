@@ -91,6 +91,28 @@ class FieldCipherTest {
     }
 
     @Test
+    void detectsWhichValuesUseThePrimaryKey() {
+        KeysetHandle v1 = Keysets.generate(Purpose.AEAD);
+        FieldCipher old = cipher(v1);
+        String text = old.encrypt("x", "c");
+        byte[] bin = old.encryptBytes(new byte[]{1}, "c");
+        FieldCipher rotated = cipher(Keysets.rotate(v1, Purpose.AEAD));
+
+        assertThat(old.usesPrimaryKey(text)).isTrue();
+        assertThat(old.usesPrimaryKey(bin)).isTrue();
+        assertThat(rotated.usesPrimaryKey(text)).isFalse();
+        assertThat(rotated.usesPrimaryKey(bin)).isFalse();
+        assertThat(rotated.usesPrimaryKey(rotated.encrypt("x", "c"))).isTrue();
+        assertThat(rotated.usesPrimaryKey("plain")).isFalse();
+    }
+
+    @Test
+    void kmsUriWithoutModuleExplainsWhatToAdd() {
+        assertThatThrownBy(() -> MasterKey.fromKms("aws-kms://arn:aws:kms:secret-account"))
+                .hasMessageContaining("cripta-kms-aws").hasMessageNotContaining("secret-account");
+    }
+
+    @Test
     void oldDataDecryptsAfterRotation() {
         KeysetHandle v1 = Keysets.generate(Purpose.AEAD);
         String old = cipher(v1).encrypt("antigo", "c");

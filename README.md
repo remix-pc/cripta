@@ -27,6 +27,9 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 | Passwords | `PasswordHasher` | Argon2id (OWASP params), optional pepper, `needsRehash` |
 | Files and streams | `StreamCipher` | AES-256-GCM-HKDF, 4 KB segments, flat memory |
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
+| Right to erasure (LGPD) | `SubjectCipher` | one key per person; `forget(id)` makes their data unreadable |
+| Rotation and adoption | `ColumnMigrator`, `cripta` CLI | batch re-encrypt, reindex, encrypt existing plaintext |
+| Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-vault` | the KMS key never leaves the KMS |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
@@ -35,20 +38,22 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 <dependency>
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.2.0-SNAPSHOT</version>
+  <version>0.3.0-SNAPSHOT</version>
 </dependency>
 ```
 
 Generate the keys once and keep them in your secret manager:
 
 ```sh
-java -cp "<cripta-core and deps>" io.github.remixpc.cripta.Keygen
+java -jar cripta-cli-all.jar keygen
 # CRIPTA_MASTER_KEY=...        32 random bytes, Base64; encrypts the keysets below
 # CRIPTA_AEAD_KEYSET=...       required: @Encrypted
 # CRIPTA_DAEAD_KEYSET=...      optional: deterministic mode
 # CRIPTA_MAC_KEYSET=...        optional: @BlindIndex, TokenService.sign
 # CRIPTA_STREAMING_KEYSET=...  optional: StreamCipher
 ```
+
+To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...` or `vault-transit://key`.
 
 Set them as environment variables or as `cripta.master-key` and `cripta.keysets.<purpose>` (or `cripta.keysets.<purpose>-file`). Each keyset only turns on its own features.
 
@@ -60,6 +65,22 @@ The app refuses to start in these cases:
 The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password.iterations`, `cripta.password.parallelism` and `cripta.password.pepper`.
 
 `/actuator/health/cripta` shows how many keys each keyset has and the id of its primary key. It never shows key material.
+
+## Rotating keys
+
+```sh
+java -jar cripta-cli-all.jar rotate AEAD   # prints the new CRIPTA_AEAD_KEYSET; deploy it first
+java -jar cripta-cli-all.jar reencrypt --jdbc-url jdbc:postgresql://db/app --user app \
+     --table cliente --column cpf --context Cliente.cpf      # password from CRIPTA_DB_PASSWORD
+java -jar cripta-cli-all.jar reindex --jdbc-url ... --table cliente --source email \
+     --source-context Cliente.email --index email_bidx --index-name Cliente.email --normalize LOWER_TRIM
+```
+
+Jobs commit each batch and skip rows already on the new key, so they can be stopped and run again. `--from-plaintext` encrypts a column that had data before cripta. Inside the app, the same jobs are on the `ColumnMigrator` bean.
+
+## Forgetting a person
+
+With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default).
 
 ## Limits
 
@@ -78,4 +99,5 @@ The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password
 
 ## Roadmap
 
-- v0.3: CLI (keygen, rotate, reencrypt/reindex), AWS, GCP and Vault KMS, per-person keys for crypto-shredding (LGPD).
+- Next: Azure Key Vault, row-bound context (stops values being swapped between rows), Maven Central release.
+- The GCP module is checked for discovery and URI validation only; there is no Cloud KMS emulator to test against.

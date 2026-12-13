@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.github.remixpc.cripta</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <version>0.3.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-hibernate</artifactId>
   <description>@Encrypted for Hibernate ORM 7.</description>

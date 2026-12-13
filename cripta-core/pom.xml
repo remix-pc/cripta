@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.github.remixpc.cripta</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <version>0.3.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-core</artifactId>
   <description>Field encryption, keyset loading and masking on top of Google Tink. No framework dependencies.</description>
@@ -19,6 +19,11 @@
     <dependency>
       <groupId>com.password4j</groupId>
       <artifactId>password4j</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

@@ -1,0 +1,165 @@
+package io.github.remixpc.cripta.cli;
+
+import com.google.crypto.tink.Aead;
+import com.google.crypto.tink.KeysetHandle;
+import io.github.remixpc.cripta.BlindIndexer;
+import io.github.remixpc.cripta.ColumnMigrator;
+import io.github.remixpc.cripta.CriptaException;
+import io.github.remixpc.cripta.DeterministicCipher;
+import io.github.remixpc.cripta.EnvKeyProvider;
+import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.KeyProvider;
+import io.github.remixpc.cripta.Keysets;
+import io.github.remixpc.cripta.MasterKey;
+import io.github.remixpc.cripta.Normalize;
+import io.github.remixpc.cripta.Purpose;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+
+/**
+ * Keys come from the same environment variables as the application: {@code CRIPTA_MASTER_KEY} or
+ * {@code CRIPTA_KMS_URI}, and {@code CRIPTA_<PURPOSE>_KEYSET}. The database password comes from
+ * {@code CRIPTA_DB_PASSWORD}, never from the command line (it would end up in shell history).
+ */
+@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 0.3.0",
+        subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class})
+public final class CriptaCli {
+    /** Environment; replaceable in tests. */
+    static Map<String, String> env = System.getenv();
+
+    public static void main(String[] args) {
+        System.exit(run(new PrintWriter(System.out, true), new PrintWriter(System.err, true), args));
+    }
+
+    static int run(PrintWriter out, PrintWriter err, String... args) {
+        CommandLine cmd = new CommandLine(new CriptaCli());
+        cmd.setOut(out);
+        cmd.setErr(err);
+        cmd.setExecutionExceptionHandler((e, c, parsed) -> {
+            c.getErr().println("cripta: " + e.getMessage());
+            return 1;
+        });
+        return cmd.execute(args);
+    }
+
+    static Aead masterKey() {
+        Aead master = EnvKeyProvider.masterKey(env);
+        if (master == null) {
+            throw new CriptaException("Set CRIPTA_MASTER_KEY or CRIPTA_KMS_URI");
+        }
+        return master;
+    }
+
+    @Command(name = "keygen", description = "Generate new encrypted keysets (prints a master key if none is set).")
+    static final class Keygen implements Callable<Integer> {
+        @CommandLine.Spec CommandLine.Model.CommandSpec spec;
+        @Parameters(arity = "0..*", description = "Purposes: ${COMPLETION-CANDIDATES} (default: all)")
+        List<Purpose> purposes;
+
+        @Override
+        public Integer call() {
+            PrintWriter out = spec.commandLine().getOut();
+            Aead master = EnvKeyProvider.masterKey(env);
+            if (master == null) {
+                String generated = MasterKey.generateBase64();
+                out.println("CRIPTA_MASTER_KEY=" + generated);
+                master = MasterKey.fromBase64(generated);
+            }
+            for (Purpose p : purposes == null || purposes.isEmpty() ? List.of(Purpose.values()) : purposes) {
+                out.println(p.envName() + "=" + Keysets.toEncryptedJson(Keysets.generate(p), master, p));
+            }
+            return 0;
+        }
+    }
+
+    @Command(name = "rotate", description = "Add a new primary key to a keyset. Old keys keep decrypting.")
+    static final class Rotate implements Callable<Integer> {
+        @CommandLine.Spec CommandLine.Model.CommandSpec spec;
+        @Parameters(index = "0", description = "Purpose: ${COMPLETION-CANDIDATES}")
+        Purpose purpose;
+        @Option(names = "--in", description = "Keyset file (default: the CRIPTA_<PURPOSE>_KEYSET variable)")
+        Path in;
+
+        @Override
+        public Integer call() throws Exception {
+            String json = in != null ? Files.readString(in) : env.get(purpose.envName());
+            if (json == null || json.isBlank()) {
+                throw new CriptaException("No keyset: pass --in or set " + purpose.envName());
+            }
+            Aead master = masterKey();
+            KeysetHandle rotated = Keysets.rotate(Keysets.fromJson(json, purpose, master, false), purpose);
+            spec.commandLine().getOut().println(purpose.envName() + "=" + Keysets.toEncryptedJson(rotated, master, purpose));
+            spec.commandLine().getErr().println("Deploy the new keyset, then run reencrypt"
+                    + (purpose == Purpose.MAC ? "/reindex" : "") + " for each column.");
+            return 0;
+        }
+    }
+
+    static class Db {
+        @Option(names = "--jdbc-url", required = true) String url;
+        @Option(names = "--user") String user;
+        @Option(names = "--table", required = true) String table;
+        @Option(names = "--id", defaultValue = "id", description = "Primary key column (default: ${DEFAULT-VALUE})") String id;
+        @Option(names = "--batch", defaultValue = "500") int batch;
+
+        ColumnMigrator migrator() {
+            KeyProvider keys = EnvKeyProvider.from(env);
+            return new ColumnMigrator(() -> DriverManager.getConnection(url, user, env.get("CRIPTA_DB_PASSWORD")),
+                    keys.has(Purpose.AEAD) ? new FieldCipher(keys) : null,
+                    keys.has(Purpose.DAEAD) ? new DeterministicCipher(keys) : null,
+                    keys.has(Purpose.MAC) ? new BlindIndexer(keys) : null, batch);
+        }
+    }
+
+    @Command(name = "reencrypt", description = "Re-encrypt a column with the primary key. Safe to run again.")
+    static final class Reencrypt implements Callable<Integer> {
+        @CommandLine.Spec CommandLine.Model.CommandSpec spec;
+        @CommandLine.Mixin Db db;
+        @Option(names = "--column", required = true) String column;
+        @Option(names = "--context", required = true, description = "e.g. Cliente.cpf") String context;
+        @Option(names = "--deterministic") boolean deterministic;
+        @Option(names = "--binary", description = "byte[] column") boolean binary;
+        @Option(names = "--from-plaintext", description = "Also encrypt values that are still plaintext") boolean fromPlaintext;
+
+        @Override
+        public Integer call() throws Exception {
+            var result = db.migrator().reencrypt(new ColumnMigrator.ReencryptSpec(db.table, db.id, column, context,
+                    deterministic ? ColumnMigrator.Mode.DETERMINISTIC : ColumnMigrator.Mode.RANDOMIZED, binary, fromPlaintext));
+            spec.commandLine().getOut().printf("%s.%s: %d rows scanned, %d re-encrypted%n",
+                    db.table, column, result.scanned(), result.updated());
+            return 0;
+        }
+    }
+
+    @Command(name = "reindex", description = "Recompute a blind index column from its encrypted source.")
+    static final class Reindex implements Callable<Integer> {
+        @CommandLine.Spec CommandLine.Model.CommandSpec spec;
+        @CommandLine.Mixin Db db;
+        @Option(names = "--source", required = true) String source;
+        @Option(names = "--source-context", required = true, description = "e.g. Cliente.email") String sourceContext;
+        @Option(names = "--source-deterministic") boolean deterministic;
+        @Option(names = "--index", required = true, description = "Index column") String index;
+        @Option(names = "--index-name", required = true, description = "@BlindIndex name; default is Entity.of, e.g. Cliente.email") String indexName;
+        @Option(names = "--normalize", defaultValue = "NONE") Normalize normalize;
+        @Option(names = "--bytes", defaultValue = "16") int bytes;
+
+        @Override
+        public Integer call() throws Exception {
+            var result = db.migrator().reindex(new ColumnMigrator.ReindexSpec(db.table, db.id, source, sourceContext,
+                    deterministic ? ColumnMigrator.Mode.DETERMINISTIC : ColumnMigrator.Mode.RANDOMIZED,
+                    index, indexName, normalize, bytes));
+            spec.commandLine().getOut().printf("%s.%s: %d rows reindexed%n", db.table, index, result.updated());
+            return 0;
+        }
+    }
+}

@@ -36,6 +36,35 @@ class CriptaAutoConfigurationTest {
     }
 
     @Test
+    void subjectCipherAndMigratorUseTheDataSource() {
+        String master = MasterKey.generateBase64();
+        String json = Keysets.toEncryptedJson(Keysets.generate(Purpose.AEAD), MasterKey.fromBase64(master), Purpose.AEAD);
+        org.h2.jdbcx.JdbcDataSource ds = new org.h2.jdbcx.JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:starter-subjects;DB_CLOSE_DELAY=-1");
+
+        runner.withBean(javax.sql.DataSource.class, () -> ds)
+                .withPropertyValues("cripta.master-key=" + master, "cripta.keysets.aead=" + json)
+                .run(ctx -> assertThat(ctx).hasSingleBean(io.github.remixpc.cripta.ColumnMigrator.class)
+                        .doesNotHaveBean(io.github.remixpc.cripta.SubjectCipher.class));
+
+        runner.withBean(javax.sql.DataSource.class, () -> ds)
+                .withPropertyValues("cripta.master-key=" + master, "cripta.keysets.aead=" + json,
+                        "cripta.subjects.enabled=true")
+                .run(ctx -> {
+                    var subjects = ctx.getBean(io.github.remixpc.cripta.SubjectCipher.class);
+                    String v = subjects.encrypt("p1", "x", "c");
+                    assertThat(subjects.decrypt("p1", v, "c")).isEqualTo("x");
+                    assertThat(subjects.forget("p1")).isTrue();
+                });
+    }
+
+    @Test
+    void unknownKmsUriFailsAtStartupWithAHint() {
+        runner.withPropertyValues("cripta.kms-uri=gcp-kms://projects/p/locations/l/keyRings/r/cryptoKeys/k")
+                .run(ctx -> assertThat(ctx).hasFailed().getFailure().rootCause().hasMessageContaining("cripta-kms-gcp"));
+    }
+
+    @Test
     void loadsKeysetFromFile(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         String master = MasterKey.generateBase64();
         Path file = dir.resolve("aead.json");
