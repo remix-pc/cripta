@@ -1,5 +1,7 @@
 # cripta
 
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.remix-pc/cripta-core)](https://central.sonatype.com/namespace/io.github.remix-pc) [![CI](https://github.com/remix-pc/cripta/actions/workflows/ci.yml/badge.svg)](https://github.com/remix-pc/cripta/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-remix--pc.github.io%2Fcripta-blue)](https://remix-pc.github.io/cripta/)
+
 Encryption for Java and JPA that's hard to get wrong: encrypted fields, search on encrypted data, passwords, files and tokens. It's built on [Google Tink](https://developers.google.com/tink) and [Password4j](https://github.com/Password4j/password4j), so it has no homemade crypto.
 
 ```java
@@ -212,5 +214,5 @@ CI runs the same build on every push (`.github/workflows/ci.yml`).
 
 ## Status
 
-- **Maven Central:** not published yet. Until then, build it with `./mvnw install`. To publish, follow [docs/publishing.md](docs/publishing.md).
+- **Maven Central:** published from 1.1.0 under `io.github.remix-pc`. Artifacts are signed with key `E41E16065E7EC0A77713CBDA81F68A77C6CFB9AB` (on keyserver.ubuntu.com). Releasing: [docs/publishing.md](docs/publishing.md).
 - Not tested against the real cloud: the GCP module is checked only for discovery and URI validation, because there is no Cloud KMS emulator. The Azure module runs against the Lowkey Vault emulator; `DefaultAzureCredential` itself is not exercised.

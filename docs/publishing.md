@@ -47,7 +47,9 @@ Everything here uses your accounts and your key. The POMs are ready: groupId `io
    </settings>
    ```
 
-2. **Upload.** Run `./mvnw -P release deploy`. GPG asks for the passphrase, or reads it from `MAVEN_GPG_PASSPHRASE`.
+2. **Upload.** Run `./mvnw -P release deploy` **without `-B`**: in batch mode the GPG plugin may not ask for the passphrase, and signing fails. Or set `MAVEN_GPG_PASSPHRASE`.
+
+   With the GPG bundled in Git for Windows, signing from PowerShell fails with "exit code 2" when `keyboxd` is on: it can't start outside Git Bash. Comment out `use-keyboxd` in `~/.gnupg/common.conf` and re-import your public key.
 3. **Publish.** Press **Publish** in the Portal, as above.
 
 ## After publishing

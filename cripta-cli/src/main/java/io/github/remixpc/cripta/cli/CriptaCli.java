@@ -34,7 +34,7 @@ import java.util.concurrent.Callable;
  * {@code CRIPTA_KMS_URI}, and {@code CRIPTA_<PURPOSE>_KEYSET}. The database password comes from
  * {@code CRIPTA_DB_PASSWORD}, never from the command line (it would end up in shell history).
  */
-@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 1.1.0",
+@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 1.2.0",
         subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class,
                 CriptaCli.ReindexSearch.class})
 public final class CriptaCli {
