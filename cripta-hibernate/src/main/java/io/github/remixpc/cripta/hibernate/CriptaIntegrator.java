@@ -24,6 +24,7 @@ public class CriptaIntegrator implements Integrator {
             if (type == null) {
                 continue;
             }
+            collectColumns(entity, type);
             if (RowTags.hasRowTag(type) && !declares(type, CriptaListener.class)) {
                 throw new CriptaException(type.getName() + " has a @RowTag field but does not declare "
                         + "@EntityListeners(CriptaListener.class)");
@@ -34,6 +35,39 @@ public class CriptaIntegrator implements Integrator {
                         + "@EntityListeners(CriptaListener.class)");
             }
         }
+    }
+
+    /** Records each simple @Encrypted column so jobs and the actuator endpoint can find them. */
+    private static void collectColumns(PersistentClass entity, Class<?> type) {
+        if (entity.getIdentifier() == null || entity.getIdentifier().getColumns().size() != 1) {
+            return;
+        }
+        String idColumn = entity.getIdentifier().getColumns().get(0).getName();
+        String table = entity.getTable().getName();
+        for (org.hibernate.mapping.Property property : entity.getPropertyClosure()) {
+            java.lang.reflect.Field field = field(type, property.getName());
+            Encrypted encrypted = field == null ? null : field.getAnnotation(Encrypted.class);
+            if (encrypted == null || property.getColumns().size() != 1) {
+                continue;
+            }
+            String context = encrypted.context().isBlank()
+                    ? EncryptedType.simpleName(field.getDeclaringClass().getName()) + "." + field.getName()
+                    : encrypted.context();
+            CriptaRegistry.addColumn(new EncryptedColumn(EncryptedType.simpleName(type.getName()), field.getName(),
+                    table, idColumn, property.getColumns().get(0).getName(), context, encrypted.mode(),
+                    field.getType() == byte[].class));
+        }
+    }
+
+    private static java.lang.reflect.Field field(Class<?> type, String name) {
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                return c.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                // superclass
+            }
+        }
+        return null;
     }
 
     private static boolean declares(Class<?> type, Class<?> listener) {

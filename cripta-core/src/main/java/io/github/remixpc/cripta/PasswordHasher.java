@@ -63,6 +63,10 @@ public final class PasswordHasher {
 
     /** True if the password matches. Malformed or foreign hashes return false instead of throwing. */
     public boolean verify(CharSequence password, String stored) {
+        return CriptaObservers.check("password", "verify", verify0(password, stored));
+    }
+
+    private boolean verify0(CharSequence password, String stored) {
         if (password == null || stored == null || !stored.startsWith("$argon2id$")) {
             return false;
         }

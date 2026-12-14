@@ -127,6 +127,42 @@ public class CriptaAutoConfiguration {
                 32), pepper);
     }
 
+    /** /actuator/cripta: key rotation status and background re-encryption. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.boot.actuate.endpoint.annotation.Endpoint")
+    @ConditionalOnBean(DataSource.class)
+    static class Actuator {
+        @Bean
+        @ConditionalOnMissingBean
+        @org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint
+        public io.github.remixpc.cripta.spring.rotation.CriptaEndpoint criptaEndpoint(
+                io.github.remixpc.cripta.spring.rotation.RotationService rotation) {
+            return new io.github.remixpc.cripta.spring.rotation.CriptaEndpoint(rotation);
+        }
+    }
+
+    /** Counts every operation in Micrometer as cripta.operations{primitive, operation, outcome}. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.core.instrument.MeterRegistry")
+    static class Metrics {
+        @Bean
+        org.springframework.beans.factory.SmartInitializingSingleton criptaMetricsObserver(
+                ObjectProvider<io.micrometer.core.instrument.MeterRegistry> registries) {
+            return () -> registries.ifAvailable(registry -> {
+                java.util.Map<String, io.micrometer.core.instrument.Counter> counters =
+                        new java.util.concurrent.ConcurrentHashMap<>();
+                io.github.remixpc.cripta.CriptaObservers.register((primitive, operation, success) -> counters
+                        .computeIfAbsent(primitive + "|" + operation + "|" + success, k -> io.micrometer.core.instrument
+                                .Counter.builder("cripta.operations")
+                                .description("cripta cryptographic operations")
+                                .tag("primitive", primitive).tag("operation", operation)
+                                .tag("outcome", success ? "success" : "failure")
+                                .register(registry))
+                        .increment());
+            });
+        }
+    }
+
     /** {@code @JsonEncrypted} in every JsonMapper Spring Boot builds. */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = "io.github.remixpc.cripta.jackson.CriptaJacksonModule")
@@ -135,6 +171,17 @@ public class CriptaAutoConfiguration {
         @ConditionalOnMissingBean
         public io.github.remixpc.cripta.jackson.CriptaJacksonModule criptaJacksonModule(FieldCipher cipher) {
             return new io.github.remixpc.cripta.jackson.CriptaJacksonModule(cipher);
+        }
+    }
+
+    /** {@code @JsonEncrypted} for apps that still use Jackson 2 (com.fasterxml). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.github.remixpc.cripta.jackson2.CriptaJackson2Module")
+    static class Jackson2 {
+        @Bean
+        @ConditionalOnMissingBean
+        public io.github.remixpc.cripta.jackson2.CriptaJackson2Module criptaJackson2Module(FieldCipher cipher) {
+            return new io.github.remixpc.cripta.jackson2.CriptaJackson2Module(cipher);
         }
     }
 
@@ -158,11 +205,27 @@ public class CriptaAutoConfiguration {
         /** Re-encrypt and reindex jobs; call from an admin endpoint or a one-off runner after a rotation. */
         @Bean
         @ConditionalOnMissingBean
-        public ColumnMigrator criptaColumnMigrator(DataSource dataSource, FieldCipher fieldCipher,
+        public ColumnMigrator criptaColumnMigrator(DataSource dataSource, FieldCipher fieldCipher, CriptaProperties properties,
                                                    ObjectProvider<DeterministicCipher> deterministic,
                                                    ObjectProvider<BlindIndexer> blindIndexer) {
             return new ColumnMigrator(dataSource::getConnection, fieldCipher, deterministic.getIfAvailable(),
-                    blindIndexer.getIfAvailable(), 500);
+                    blindIndexer.getIfAvailable(), properties.getRotation().getBatchSize());
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public io.github.remixpc.cripta.spring.rotation.RotationService criptaRotationService(ColumnMigrator migrator,
+                KeyProvider keys, CriptaProperties properties) {
+            return new io.github.remixpc.cripta.spring.rotation.RotationService(migrator, keys,
+                    properties.getRotation(), Clock.systemUTC());
+        }
+
+        /** Starts the background re-encryption when the app is ready, if cripta.rotation.reencrypt-on-startup=true. */
+        @Bean
+        @ConditionalOnBooleanProperty("cripta.rotation.reencrypt-on-startup")
+        public org.springframework.context.ApplicationListener<org.springframework.boot.context.event.ApplicationReadyEvent>
+                criptaReencryptOnStartup(io.github.remixpc.cripta.spring.rotation.RotationService rotation) {
+            return event -> rotation.startReencrypt();
         }
 
         @Bean

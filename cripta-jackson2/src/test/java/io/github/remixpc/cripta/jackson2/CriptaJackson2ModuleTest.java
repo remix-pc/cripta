@@ -1,0 +1,58 @@
+package io.github.remixpc.cripta.jackson2;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.JsonEncrypted;
+import io.github.remixpc.cripta.Keysets;
+import io.github.remixpc.cripta.Purpose;
+import io.github.remixpc.cripta.StaticKeyProvider;
+import io.github.remixpc.cripta.jackson.CriptaJacksonModule;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class CriptaJackson2ModuleTest {
+    record Endereco(String rua, String cep) {
+    }
+
+    record Pedido(Long id, @JsonEncrypted String cpf, @JsonEncrypted Endereco endereco,
+                  @JsonEncrypted LocalDate nascimento, @JsonEncrypted BigDecimal renda,
+                  @JsonEncrypted List<String> telefones, String loja) {
+    }
+
+    final FieldCipher cipher = new FieldCipher(StaticKeyProvider.builder()
+            .keyset(Purpose.AEAD, Keysets.generate(Purpose.AEAD)).build());
+    final ObjectMapper jackson2 = new ObjectMapper().registerModule(new JavaTimeModule())
+            .registerModule(new CriptaJackson2Module(cipher));
+    final JsonMapper jackson3 = JsonMapper.builder().addModule(new CriptaJacksonModule(cipher)).build();
+    final Pedido pedido = new Pedido(7L, "123.456.789-09", new Endereco("Rua A", "01000-000"),
+            LocalDate.of(1990, 5, 17), new BigDecimal("4500.50"), List.of("11 9999-0000"), "SP-01");
+
+    @Test
+    void roundTripsEveryType() throws Exception {
+        String json = jackson2.writeValueAsString(pedido);
+
+        assertThat(json).contains("\"loja\":\"SP-01\"").doesNotContain("123.456", "Rua A", "1990", "4500", "9999");
+        assertThat(jackson2.readValue(json, Pedido.class)).isEqualTo(pedido);
+    }
+
+    @Test
+    void messagesMoveBetweenJackson2AndJackson3() throws Exception {
+        assertThat(jackson3.readValue(jackson2.writeValueAsString(pedido), Pedido.class)).isEqualTo(pedido);
+        assertThat(jackson2.readValue(jackson3.writeValueAsString(pedido), Pedido.class)).isEqualTo(pedido);
+    }
+
+    @Test
+    void plaintextIsRejected() {
+        assertThatThrownBy(() -> jackson2.readValue("{\"id\":1,\"cpf\":\"123\"}", Pedido.class))
+                .isInstanceOf(InvalidFormatException.class).hasMessageContaining("must be a cripta-encrypted string");
+    }
+}

@@ -42,13 +42,22 @@ class ClienteEncryptionE2eTest {
 
     static final String MASTER = MasterKey.generateBase64();
     static final AtomicInteger SEQ = new AtomicInteger();
+    static com.google.crypto.tink.KeysetHandle OLD_AEAD;
 
     @DynamicPropertySource
     static void keys(DynamicPropertyRegistry registry) {
         registry.add("cripta.master-key", () -> MASTER);
         registry.add("cripta.subjects.enabled", () -> "true");
+        registry.add("cripta.rotation.pause", () -> "0ms");
+        registry.add("management.endpoints.web.exposure.include", () -> "health,cripta");
         for (Purpose p : Purpose.values()) {
-            String json = Keysets.toEncryptedJson(Keysets.generate(p), MasterKey.fromBase64(MASTER), p);
+            // The app runs on a rotated AEAD keyset; OLD_AEAD holds only the previous key, to write "old" rows.
+            var handle = Keysets.generate(p);
+            if (p == Purpose.AEAD) {
+                OLD_AEAD = handle;
+                handle = Keysets.rotate(handle, p);
+            }
+            String json = Keysets.toEncryptedJson(handle, MasterKey.fromBase64(MASTER), p);
             registry.add(p.propertyName(), () -> json);
         }
     }
@@ -236,6 +245,61 @@ class ClienteEncryptionE2eTest {
 
         assertThat(body).contains("\"nome\":\"Maria\"").doesNotContain("123.456", "1990");
         assertThat(json.readValue(body, ClienteMessage.class)).isEqualTo(msg);
+    }
+
+    @Autowired io.github.remixpc.cripta.spring.rotation.CriptaEndpoint criptaEndpoint;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, Object> columnStatus(String column) {
+        var columns = (java.util.List<java.util.Map<String, Object>>) criptaEndpoint.status().get("columns");
+        return columns.stream().filter(c -> "cliente".equals(c.get("table")) && column.equals(c.get("column")))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void rotationEndpointFindsOldKeysAndBackgroundJobFixesThem() throws Exception {
+        Long id = repository.save(novo("Olga", "777")).getId();
+        FieldCipher oldCipher = new FieldCipher(io.github.remixpc.cripta.StaticKeyProvider.builder()
+                .keyset(Purpose.AEAD, OLD_AEAD).build());
+        jdbc.update("update cliente set cpf = ? where id = ?", oldCipher.encrypt("777.000.000-77", "Cliente.cpf"), id);
+        // The registry knows the physical (snake_case) names.
+        assertThat(rotationService.columns()).anyMatch(c -> c.column().equals("cartao_sus"));
+
+        invalidateStatus();
+        assertThat(((Number) columnStatus("cpf").get("onOlderKeys")).longValue()).isPositive();
+
+        assertThat(criptaEndpoint.reencrypt().get("started")).isEqualTo(true);
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!java.util.Set.of("done", "failed").contains(rotationService.job().state())) {
+            assertThat(System.currentTimeMillis()).isLessThan(deadline);
+            Thread.sleep(50);
+        }
+
+        assertThat(rotationService.job().state()).isEqualTo("done");
+        assertThat(columnStatus("cpf").get("onOlderKeys")).isEqualTo(0L);
+        assertThat(repository.findById(id).orElseThrow().getCpf()).isEqualTo("777.000.000-77");
+        assertThat(cipher.usesPrimaryKey(raw("cpf", id))).isTrue();
+        assertThat(criptaEndpoint.status().toString()).doesNotContain("777.000");
+    }
+
+    @Autowired io.github.remixpc.cripta.spring.rotation.RotationService rotationService;
+
+    private void invalidateStatus() throws Exception {
+        var field = io.github.remixpc.cripta.spring.rotation.RotationService.class.getDeclaredField("statusCache");
+        field.setAccessible(true);
+        ((java.util.Map<?, ?>) field.get(rotationService)).clear();
+    }
+
+    @Test
+    void metricsCountOperationsAndFailures() {
+        String ct = cipher.encrypt("x", "Metricas.c");
+        assertThatThrownBy(() -> cipher.decrypt(ct, "Metricas.outro"));
+
+        assertThat(meters.get("cripta.operations").tag("primitive", "field").tag("operation", "encrypt")
+                .tag("outcome", "success").counter().count()).isPositive();
+        assertThat(meters.get("cripta.operations").tag("primitive", "field").tag("operation", "decrypt")
+                .tag("outcome", "failure").counter().count()).isPositive();
     }
 
     @Test

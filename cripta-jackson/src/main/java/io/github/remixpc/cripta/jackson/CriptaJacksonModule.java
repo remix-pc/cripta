@@ -2,6 +2,7 @@ package io.github.remixpc.cripta.jackson;
 
 import io.github.remixpc.cripta.CriptaException;
 import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.JsonEncrypted;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;

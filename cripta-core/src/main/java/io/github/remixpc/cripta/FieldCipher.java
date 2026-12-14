@@ -46,6 +46,10 @@ public final class FieldCipher {
 
     /** Encrypts text. Returns null for null. */
     public String encrypt(String plaintext, String context) {
+        return CriptaObservers.observe("field", "encrypt", () -> encrypt0(plaintext, context));
+    }
+
+    private String encrypt0(String plaintext, String context) {
         if (plaintext == null) {
             return null;
         }
@@ -59,6 +63,10 @@ public final class FieldCipher {
 
     /** Decrypts text produced by {@link #encrypt(String, String)} with the same context. Returns null for null. */
     public String decrypt(String stored, String context) {
+        return CriptaObservers.observe("field", "decrypt", () -> decrypt0(stored, context));
+    }
+
+    private String decrypt0(String stored, String context) {
         if (stored == null) {
             return null;
         }
@@ -81,6 +89,10 @@ public final class FieldCipher {
 
     /** Encrypts bytes. Returns null for null. */
     public byte[] encryptBytes(byte[] plaintext, String context) {
+        return CriptaObservers.observe("field", "encrypt", () -> encryptBytes0(plaintext, context));
+    }
+
+    private byte[] encryptBytes0(byte[] plaintext, String context) {
         if (plaintext == null) {
             return null;
         }
@@ -93,6 +105,10 @@ public final class FieldCipher {
 
     /** Decrypts bytes produced by {@link #encryptBytes(byte[], String)} with the same context. */
     public byte[] decryptBytes(byte[] stored, String context) {
+        return CriptaObservers.observe("field", "decrypt", () -> decryptBytes0(stored, context));
+    }
+
+    private byte[] decryptBytes0(byte[] stored, String context) {
         if (stored == null) {
             return null;
         }

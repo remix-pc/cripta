@@ -31,7 +31,7 @@ import java.util.concurrent.Callable;
  * {@code CRIPTA_KMS_URI}, and {@code CRIPTA_<PURPOSE>_KEYSET}. The database password comes from
  * {@code CRIPTA_DB_PASSWORD}, never from the command line (it would end up in shell history).
  */
-@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 0.5.0",
+@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 0.6.0",
         subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class})
 public final class CriptaCli {
     /** Environment; replaceable in tests. */
@@ -135,8 +135,8 @@ public final class CriptaCli {
         public Integer call() throws Exception {
             var result = db.migrator().reencrypt(new ColumnMigrator.ReencryptSpec(db.table, db.id, column, context,
                     deterministic ? ColumnMigrator.Mode.DETERMINISTIC : ColumnMigrator.Mode.RANDOMIZED, binary, fromPlaintext));
-            spec.commandLine().getOut().printf("%s.%s: %d rows scanned, %d re-encrypted%n",
-                    db.table, column, result.scanned(), result.updated());
+            spec.commandLine().getOut().printf("%s.%s: %d rows scanned, %d re-encrypted, %d skipped (changed meanwhile)%n",
+                    db.table, column, result.scanned(), result.updated(), result.skipped());
             return 0;
         }
     }

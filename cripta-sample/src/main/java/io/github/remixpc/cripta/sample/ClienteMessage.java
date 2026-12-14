@@ -1,6 +1,6 @@
 package io.github.remixpc.cripta.sample;
 
-import io.github.remixpc.cripta.jackson.JsonEncrypted;
+import io.github.remixpc.cripta.JsonEncrypted;
 
 import java.time.LocalDate;
 

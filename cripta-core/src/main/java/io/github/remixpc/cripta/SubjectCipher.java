@@ -62,6 +62,10 @@ public final class SubjectCipher {
 
     /** Encrypts for the subject, creating their key on first use. */
     public String encrypt(String subjectId, String plaintext, String context) {
+        return CriptaObservers.observe("subject", "encrypt", () -> encrypt0(subjectId, plaintext, context));
+    }
+
+    private String encrypt0(String subjectId, String plaintext, String context) {
         if (plaintext == null) {
             return null;
         }
@@ -78,6 +82,10 @@ public final class SubjectCipher {
      * @throws SubjectForgottenException if the subject was forgotten
      */
     public String decrypt(String subjectId, String stored, String context) {
+        return CriptaObservers.observe("subject", "decrypt", () -> decrypt0(subjectId, stored, context));
+    }
+
+    private String decrypt0(String subjectId, String stored, String context) {
         if (stored == null) {
             return null;
         }

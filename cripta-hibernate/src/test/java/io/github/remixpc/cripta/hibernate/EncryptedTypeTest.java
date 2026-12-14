@@ -176,6 +176,20 @@ class EncryptedTypeTest {
     }
 
     @Test
+    void registersEncryptedColumnsAtStartup() {
+        assertThat(CriptaRegistry.encryptedColumns())
+                .contains(new EncryptedColumn("Paciente", "cpf", "Paciente", "id", "cpf", "Paciente.cpf",
+                                Encrypted.Mode.RANDOMIZED, false),
+                        new EncryptedColumn("Paciente", "diagnostico", "Paciente", "id", "diagnostico", "prontuario-v1",
+                                Encrypted.Mode.RANDOMIZED, false),
+                        new EncryptedColumn("Paciente", "exame", "Paciente", "id", "exame", "Paciente.exame",
+                                Encrypted.Mode.RANDOMIZED, true),
+                        new EncryptedColumn("Paciente", "cartaoSus", "Paciente", "id", "cartaoSus", "Paciente.cartaoSus",
+                                Encrypted.Mode.DETERMINISTIC, false))
+                .noneMatch(c -> c.property().equals("nome") || c.property().equals("emailBidx"));
+    }
+
+    @Test
     void missingListenerFailsAtStartup() {
         assertThatThrownBy(() -> config().addAnnotatedClass(SemListener.class).buildSessionFactory())
                 .hasMessageContaining("CriptaListener");

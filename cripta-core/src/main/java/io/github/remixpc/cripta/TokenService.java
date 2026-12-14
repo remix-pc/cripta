@@ -102,6 +102,10 @@ public final class TokenService {
      * @throws CriptaException if the value is malformed, tampered, signed for another context, or expired
      */
     public String verify(String signed, String context) {
+        return CriptaObservers.observe("token", "verify", () -> verify0(signed, context));
+    }
+
+    private String verify0(String signed, String context) {
         String[] parts = signed == null ? new String[0] : signed.split("\\.", -1);
         if (parts.length != 3) {
             throw new CriptaException("Malformed signed value");

@@ -29,8 +29,30 @@ public final class ColumnMigrator {
 
     public enum Mode { RANDOMIZED, DETERMINISTIC }
 
-    /** What a job did. */
-    public record Result(long scanned, long updated) {
+    /**
+     * What a job did. {@code skipped} counts rows changed by the application while the job ran: they were left as
+     * they are, because the application wrote a newer value.
+     */
+    public record Result(long scanned, long updated, long skipped) {
+        public Result(long scanned, long updated) {
+            this(scanned, updated, 0);
+        }
+    }
+
+    /** Where the values of a column stand. */
+    public record KeyStatus(long values, long onPrimaryKey, long onOlderKeys, long plaintext) {
+        public boolean upToDate() {
+            return onOlderKeys == 0 && plaintext == 0;
+        }
+    }
+
+    /** Called after each committed batch, e.g. to report progress or pause between batches. */
+    @FunctionalInterface
+    public interface BatchListener {
+        BatchListener NONE = soFar -> {
+        };
+
+        void afterBatch(Result soFar) throws InterruptedException;
     }
 
     /**
@@ -93,6 +115,27 @@ public final class ColumnMigrator {
     }
 
     public Result reencrypt(ReencryptSpec spec) throws SQLException {
+        return reencrypt(spec, BatchListener.NONE);
+    }
+
+    /** Counts values on the primary key, on older keys and in plaintext, without changing anything. */
+    public KeyStatus status(ReencryptSpec spec) throws SQLException {
+        long[] counts = new long[3];
+        Result scan = run(spec.table(), spec.idColumn(), spec.column(), spec.column(), spec.binary(), (id, value) -> {
+            boolean encrypted = spec.binary() ? isBinaryEncrypted((byte[]) value)
+                    : spec.mode() == Mode.DETERMINISTIC ? DeterministicCipher.isEncrypted((String) value)
+                    : FieldCipher.isEncrypted((String) value);
+            boolean primary = spec.binary() ? fieldCipher.usesPrimaryKey((byte[]) value)
+                    : spec.mode() == Mode.DETERMINISTIC ? deterministicCipher.usesPrimaryKey((String) value)
+                    : fieldCipher.usesPrimaryKey((String) value);
+            counts[!encrypted ? 2 : primary ? 0 : 1]++;
+            return null;
+        }, BatchListener.NONE);
+        return new KeyStatus(scan.scanned(), counts[0], counts[1], counts[2]);
+    }
+
+    /** Like {@link #reencrypt(ReencryptSpec)}, reporting each batch to {@code listener}. */
+    public Result reencrypt(ReencryptSpec spec, BatchListener listener) throws SQLException {
         if (spec.mode() == Mode.DETERMINISTIC) {
             require(deterministicCipher, "DAEAD");
         } else {
@@ -123,7 +166,7 @@ public final class ColumnMigrator {
             String plain = FieldCipher.isEncrypted(stored)
                     ? fieldCipher.decrypt(stored, spec.context()) : plaintextAllowed(spec, id, stored);
             return fieldCipher.encrypt(plain, spec.context());
-        });
+        }, listener);
     }
 
     public Result reindex(ReindexSpec spec) throws SQLException {
@@ -135,7 +178,7 @@ public final class ColumnMigrator {
                     ? deterministicCipher.decrypt((String) value, spec.sourceContext())
                     : fieldCipher.decrypt((String) value, spec.sourceContext());
             return blindIndexer.index(spec.indexName(), plain, spec.normalize(), spec.bytes());
-        });
+        }, BatchListener.NONE);
     }
 
     @FunctionalInterface
@@ -145,14 +188,17 @@ public final class ColumnMigrator {
     }
 
     private Result run(String table, String idColumn, String sourceColumn, String targetColumn, boolean binary,
-                       RowTransform transform) throws SQLException {
+                       RowTransform transform, BatchListener listener) throws SQLException {
         String selectFirst = "select " + idColumn + ", " + sourceColumn + " from " + table
                 + " where " + sourceColumn + " is not null order by " + idColumn;
         String selectNext = "select " + idColumn + ", " + sourceColumn + " from " + table
                 + " where " + sourceColumn + " is not null and " + idColumn + " > ? order by " + idColumn;
-        String update = "update " + table + " set " + targetColumn + " = ? where " + idColumn + " = ?";
+        // Compare-and-set: a row the application changed since it was read is skipped, never overwritten.
+        String update = "update " + table + " set " + targetColumn + " = ? where " + idColumn + " = ? and "
+                + sourceColumn + " = ?";
         long scanned = 0;
         long updated = 0;
+        long skipped = 0;
         Object lastId = null;
         try (Connection connection = connections.get()) {
             boolean autoCommit = connection.getAutoCommit();
@@ -173,7 +219,7 @@ public final class ColumnMigrator {
                                 Object value = binary ? rs.getBytes(2) : rs.getString(2);
                                 Object replacement = transform.apply(lastId, value);
                                 if (replacement != null) {
-                                    changes.add(new Object[]{replacement, lastId});
+                                    changes.add(new Object[]{replacement, lastId, value});
                                 }
                             }
                         }
@@ -183,16 +229,28 @@ public final class ColumnMigrator {
                             for (Object[] change : changes) {
                                 stmt.setObject(1, change[0]);
                                 stmt.setObject(2, change[1]);
+                                stmt.setObject(3, change[2]);
                                 stmt.addBatch();
                             }
-                            stmt.executeBatch();
+                            for (int count : stmt.executeBatch()) {
+                                if (count == 0) {
+                                    skipped++;
+                                }
+                            }
                         }
                     }
                     connection.commit();
                     scanned += rows;
                     updated += changes.size();
+                    Result soFar = new Result(scanned, updated - skipped, skipped);
                     if (rows < batchSize) {
-                        return new Result(scanned, updated);
+                        return soFar;
+                    }
+                    try {
+                        listener.afterBatch(soFar);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return soFar;
                     }
                 }
             } catch (SQLException | RuntimeException e) {

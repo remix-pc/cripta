@@ -44,6 +44,10 @@ public final class RowTagger {
 
     /** True if the tag matches; false for a wrong, malformed or missing tag. */
     public boolean verify(String tag, String entity, Object id, List<byte[]> values) {
+        return CriptaObservers.check("row_tag", "verify", verify0(tag, entity, id, values));
+    }
+
+    private boolean verify0(String tag, String entity, Object id, List<byte[]> values) {
         if (tag == null) {
             return false;
         }

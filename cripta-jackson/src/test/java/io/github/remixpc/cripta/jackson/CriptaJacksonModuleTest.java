@@ -1,6 +1,7 @@
 package io.github.remixpc.cripta.jackson;
 
 import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.JsonEncrypted;
 import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.Purpose;
 import io.github.remixpc.cripta.StaticKeyProvider;

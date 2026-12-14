@@ -134,6 +134,61 @@ class ColumnMigratorTest {
                 .isEqualTo(new BlindIndexer(v2).index("Cliente.email", "maria@x.com", Normalize.LOWER_TRIM));
     }
 
+    /** A row the application changes between the job's read and write must not be overwritten. */
+    @Test
+    void neverOverwritesARowChangedWhileTheJobRuns() throws Exception {
+        FieldCipher old = new FieldCipher(v1);
+        insert(1, old.encrypt("antigo", "Cliente.cpf"), null, null, null);
+        StaticKeyProvider v2 = rotated(v1);
+        String fresh = new FieldCipher(v2).encrypt("novo", "Cliente.cpf");
+        ColumnMigrator.ConnectionSource racing = () -> {
+            Connection real = DriverManager.getConnection(url);
+            return (Connection) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("prepareStatement") && ((String) args[0]).startsWith("update")) {
+                            try (Connection app = DriverManager.getConnection(url);
+                                 PreparedStatement ps = app.prepareStatement("update cliente set cpf = ? where id = 1")) {
+                                ps.setString(1, fresh);
+                                ps.executeUpdate();
+                            }
+                        }
+                        try {
+                            return method.invoke(real, args);
+                        } catch (java.lang.reflect.InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+        };
+        ColumnMigrator migrator = new ColumnMigrator(racing, new FieldCipher(v2), null, null, 10);
+
+        var result = migrator.reencrypt(new ColumnMigrator.ReencryptSpec("cliente", "id", "cpf", "Cliente.cpf",
+                ColumnMigrator.Mode.RANDOMIZED, false, false));
+
+        assertThat(result).isEqualTo(new ColumnMigrator.Result(1, 0, 1));
+        assertThat(column("cpf", 1)).isEqualTo(fresh);
+    }
+
+    @Test
+    void statusCountsKeysAndPlaintextAndListenerSeesBatches() throws Exception {
+        FieldCipher old = new FieldCipher(v1);
+        for (long id = 1; id <= 5; id++) {
+            insert(id, old.encrypt("c" + id, "Cliente.cpf"), null, null, null);
+        }
+        insert(6, "texto puro", null, null, null);
+        StaticKeyProvider v2 = rotated(v1);
+        ColumnMigrator migrator = migrator(v2, 2);
+        var spec = new ColumnMigrator.ReencryptSpec("cliente", "id", "cpf", "Cliente.cpf",
+                ColumnMigrator.Mode.RANDOMIZED, false, true);
+
+        assertThat(migrator.status(spec)).isEqualTo(new ColumnMigrator.KeyStatus(6, 0, 5, 1));
+        java.util.List<ColumnMigrator.Result> batches = new java.util.ArrayList<>();
+        migrator.reencrypt(spec, batches::add);
+
+        assertThat(batches).hasSize(3).last().extracting(ColumnMigrator.Result::scanned).isEqualTo(6L);
+        assertThat(migrator.status(spec)).isEqualTo(new ColumnMigrator.KeyStatus(6, 6, 0, 0));
+        assertThat(migrator.status(spec).upToDate()).isTrue();
+    }
+
     @Test
     void rejectsSqlInjectionInIdentifiers() {
         assertThatThrownBy(() -> new ColumnMigrator.ReencryptSpec("cliente; drop table x", "id", "cpf", "c",

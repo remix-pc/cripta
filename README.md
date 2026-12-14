@@ -32,11 +32,12 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | Passwords | `PasswordHasher` | Argon2id (OWASP params), optional pepper, `needsRehash` |
 | Files and streams | `StreamCipher` | AES-256-GCM-HKDF, 4 KB segments, flat memory |
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
-| Encrypted JSON | `@JsonEncrypted` (`cripta-jackson`) | DTOs, messages, cache: any type, same format as the database |
+| Encrypted JSON | `@JsonEncrypted` (`cripta-jackson`, `cripta-jackson2`) | DTOs, messages, cache: any type, same format as the database |
 | Row integrity | `@RowTag`, `RowTagger` | HMAC over id + plaintext; detects values swapped between rows |
 | Right to erasure (LGPD) | `SubjectCipher` | one key per person; `forget(id)` makes their data unreadable |
 | Rotation and adoption | `ColumnMigrator`, `cripta` CLI | batch re-encrypt, reindex, encrypt existing plaintext |
 | Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-azure`, `-vault` | the KMS key never leaves the KMS |
+| Operations | `/actuator/cripta`, Micrometer | rotation status per column, background re-encryption, `cripta.operations` metrics |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
@@ -45,7 +46,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 <dependency>
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.5.0-SNAPSHOT</version>
+  <version>0.6.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -79,7 +80,7 @@ A derived query on a property with a `@BlindIndex`, like `findByEmail`, `existsB
 
 ## Encrypted JSON
 
-Add `cripta-jackson` and annotate DTO fields with `@JsonEncrypted`. The starter registers the module in Spring Boot's `JsonMapper` (Jackson 3).
+Add `cripta-jackson` (Jackson 3, Spring Boot 4's default) or `cripta-jackson2` (Jackson 2, `com.fasterxml`) and annotate DTO fields with `@JsonEncrypted`. Both use the same format, so a message written with one can be read with the other. The starter registers whichever module is present.
 
 ```java
 record ClienteMessage(Long id, String nome, @JsonEncrypted String cpf, @JsonEncrypted Endereco endereco) {}
@@ -108,6 +109,17 @@ Column encryption binds a value to its column, not to its row. Someone with writ
 - Rotating the MAC keyset needs no re-tagging, because old tags still verify.
 - To adopt it on a table with data, use `@RowTag(allowMissing = true)` and call `RowTags.refresh(entity)` and save each row. Then turn `allowMissing` off.
 - The tag doesn't detect a whole row being replaced by an older version of itself, for example a restore.
+
+## Rotation without downtime
+
+`/actuator/cripta` lists the keysets and, for each `@Encrypted` column, how many values use the primary key, older keys or plaintext. Column scans are cached for 5 minutes. A `POST` request starts a background job that re-encrypts every column batch by batch while the app keeps running. To run the job at startup instead, set `cripta.rotation.reencrypt-on-startup=true` on one instance.
+
+- Each update is a compare-and-set, so a row the app changes during the job is skipped, never overwritten.
+- You can tune the job with `cripta.rotation.batch-size`, `cripta.rotation.pause` and `cripta.rotation.from-plaintext`.
+- Expose the endpoint like any actuator endpoint (`management.endpoints.web.exposure.include=cripta`) and keep it behind authentication.
+- Blind indexes are not part of the job: after rotating the MAC keyset, run `reindex`.
+
+With Micrometer present, every operation is counted as `cripta.operations{primitive, operation, outcome}`. A rise in `outcome=failure` for `field.decrypt` or `row_tag.verify` points to tampering or a wrong keyset. Metrics carry no values, contexts or keys.
 
 ## Forgetting a person
 

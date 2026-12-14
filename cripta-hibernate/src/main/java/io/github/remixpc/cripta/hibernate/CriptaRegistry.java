@@ -16,6 +16,7 @@ public final class CriptaRegistry {
     private static volatile DeterministicCipher deterministicCipher;
     private static volatile BlindIndexer blindIndexer;
     private static volatile RowTagger rowTagger;
+    private static final java.util.Set<EncryptedColumn> COLUMNS = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     private CriptaRegistry() {
     }
@@ -50,6 +51,15 @@ public final class CriptaRegistry {
 
     static RowTagger rowTagger() {
         return require(rowTagger, "RowTagger", "MAC");
+    }
+
+    /** Every {@link Encrypted} column of the entities mapped so far (filled when a SessionFactory starts). */
+    public static java.util.List<EncryptedColumn> encryptedColumns() {
+        return java.util.List.copyOf(COLUMNS);
+    }
+
+    static void addColumn(EncryptedColumn column) {
+        COLUMNS.add(column);
     }
 
     private static <T> T require(T value, String what, String keyset) {

@@ -29,6 +29,10 @@ public final class DeterministicCipher {
     }
 
     public String encrypt(String plaintext, String context) {
+        return CriptaObservers.observe("deterministic", "encrypt", () -> encrypt0(plaintext, context));
+    }
+
+    private String encrypt0(String plaintext, String context) {
         if (plaintext == null) {
             return null;
         }
@@ -42,6 +46,10 @@ public final class DeterministicCipher {
     }
 
     public String decrypt(String stored, String context) {
+        return CriptaObservers.observe("deterministic", "decrypt", () -> decrypt0(stored, context));
+    }
+
+    private String decrypt0(String stored, String context) {
         if (stored == null) {
             return null;
         }

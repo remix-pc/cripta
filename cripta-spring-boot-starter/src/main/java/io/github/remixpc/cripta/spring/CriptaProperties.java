@@ -38,6 +38,36 @@ public class CriptaProperties {
     private final KeysetSource keysets = new KeysetSource();
     private final PasswordSettings password = new PasswordSettings();
     private final SubjectSettings subjects = new SubjectSettings();
+    private final RotationSettings rotation = new RotationSettings();
+
+    public RotationSettings getRotation() {
+        return rotation;
+    }
+
+    /** Background re-encryption of @Encrypted columns after a key rotation. */
+    public static class RotationSettings {
+        /** Re-encrypt every @Encrypted column in the background once the app is ready. Turn on in one instance. */
+        private boolean reencryptOnStartup;
+        /** Rows per batch; each batch is its own transaction. */
+        private int batchSize = 200;
+        /** Pause between batches, to limit load on the database. */
+        private java.time.Duration pause = java.time.Duration.ofMillis(100);
+        /** Also encrypt values that are still plaintext. */
+        private boolean fromPlaintext;
+        /** How long /actuator/cripta reuses a column scan. */
+        private java.time.Duration statusCacheTtl = java.time.Duration.ofMinutes(5);
+
+        public boolean isReencryptOnStartup() { return reencryptOnStartup; }
+        public void setReencryptOnStartup(boolean v) { this.reencryptOnStartup = v; }
+        public int getBatchSize() { return batchSize; }
+        public void setBatchSize(int batchSize) { this.batchSize = batchSize; }
+        public java.time.Duration getPause() { return pause; }
+        public void setPause(java.time.Duration pause) { this.pause = pause; }
+        public boolean isFromPlaintext() { return fromPlaintext; }
+        public void setFromPlaintext(boolean fromPlaintext) { this.fromPlaintext = fromPlaintext; }
+        public java.time.Duration getStatusCacheTtl() { return statusCacheTtl; }
+        public void setStatusCacheTtl(java.time.Duration statusCacheTtl) { this.statusCacheTtl = statusCacheTtl; }
+    }
 
     public String getKmsUri() {
         return kmsUri;
