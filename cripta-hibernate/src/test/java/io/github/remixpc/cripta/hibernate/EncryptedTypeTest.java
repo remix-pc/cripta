@@ -178,7 +178,7 @@ class EncryptedTypeTest {
     @Test
     void missingListenerFailsAtStartup() {
         assertThatThrownBy(() -> config().addAnnotatedClass(SemListener.class).buildSessionFactory())
-                .hasMessageContaining("BlindIndexListener");
+                .hasMessageContaining("CriptaListener");
     }
 
     @Test

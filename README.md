@@ -3,7 +3,7 @@
 Encryption for Java and JPA that's hard to get wrong: encrypted fields, search on encrypted data, passwords, files and tokens. It's built on [Google Tink](https://developers.google.com/tink) and [Password4j](https://github.com/Password4j/password4j), so it has no homemade crypto.
 
 ```java
-@Entity @DynamicUpdate @EntityListeners(BlindIndexListener.class)
+@Entity @DynamicUpdate @EntityListeners(CriptaListener.class)
 class Cliente {
   @Encrypted private String cpf;                        // "cripta1:ARNW..." in the database
   @Encrypted private LocalDate nascimento;              // also Integer, Long, BigDecimal, Instant, byte[]...
@@ -14,6 +14,9 @@ class Cliente {
 
   @Encrypted(mode = DETERMINISTIC) @Column(unique = true)
   private String cartaoSus;                             // where cartaoSus = :x and unique constraints work
+
+  @RowTag @Column(length = 43)
+  private String rowTag;                                // values copied from another row fail on load
 }
 
 repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"));
@@ -27,9 +30,10 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 | Passwords | `PasswordHasher` | Argon2id (OWASP params), optional pepper, `needsRehash` |
 | Files and streams | `StreamCipher` | AES-256-GCM-HKDF, 4 KB segments, flat memory |
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
+| Row integrity | `@RowTag`, `RowTagger` | HMAC over id + plaintext; detects values swapped between rows |
 | Right to erasure (LGPD) | `SubjectCipher` | one key per person; `forget(id)` makes their data unreadable |
 | Rotation and adoption | `ColumnMigrator`, `cripta` CLI | batch re-encrypt, reindex, encrypt existing plaintext |
-| Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-vault` | the KMS key never leaves the KMS |
+| Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-azure`, `-vault` | the KMS key never leaves the KMS |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
@@ -38,7 +42,7 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 <dependency>
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.3.0-SNAPSHOT</version>
+  <version>0.4.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -53,14 +57,14 @@ java -jar cripta-cli-all.jar keygen
 # CRIPTA_STREAMING_KEYSET=...  optional: StreamCipher
 ```
 
-To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...` or `vault-transit://key`.
+To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp`, `cripta-kms-azure` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...`, `azure-kv://<vault>.vault.azure.net/keys/<name>` (RSA key with wrapKey/unwrapKey) or `vault-transit://key`.
 
 Set them as environment variables or as `cripta.master-key` and `cripta.keysets.<purpose>` (or `cripta.keysets.<purpose>-file`). Each keyset only turns on its own features.
 
 The app refuses to start in these cases:
 - a required keyset is missing;
 - a keyset is in cleartext and `cripta.allow-cleartext-keyset=true` isn't set (that setting is for local development only);
-- an entity uses `@BlindIndex` but doesn't declare `BlindIndexListener`.
+- an entity uses `@BlindIndex` or `@RowTag` but doesn't declare `CriptaListener`.
 
 The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password.iterations`, `cripta.password.parallelism` and `cripta.password.pepper`.
 
@@ -78,6 +82,15 @@ java -jar cripta-cli-all.jar reindex --jdbc-url ... --table cliente --source ema
 
 Jobs commit each batch and skip rows already on the new key, so they can be stopped and run again. `--from-plaintext` encrypts a column that had data before cripta. Inside the app, the same jobs are on the `ColumnMigrator` bean.
 
+## Row integrity
+
+Column encryption binds a value to its column, not to its row. Someone with write access to the database could copy patient B's diagnosis into patient A's row and it would still decrypt. `@RowTag` stores an HMAC over the entity's id and the plaintext of its `@Encrypted` fields (or `covers = {...}`). Loading a row that fails the check throws `RowTamperedException`.
+
+- The id must exist before the insert: use `SEQUENCE`, UUID or an assigned id, not `IDENTITY`.
+- Rotating the MAC keyset needs no re-tagging, because old tags still verify.
+- To adopt it on a table with data, use `@RowTag(allowMissing = true)` and call `RowTags.refresh(entity)` and save each row. Then turn `allowMissing` off.
+- The tag doesn't detect a whole row being replaced by an older version of itself, for example a restore.
+
 ## Forgetting a person
 
 With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default).
@@ -89,7 +102,11 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 - **Use `@DynamicUpdate` on entities with encrypted fields.** Without it, every update rewrites unchanged encrypted columns with fresh ciphertext.
 - **Text columns grow.** Plan for about `4/3 × (bytes + 33) + 9` characters; the default column length is 1024.
 - **Protects against** leaked dumps and backups, SQL injection reads and curious DBAs.
-- **Doesn't protect against** a compromised application server, because the keys live in its memory. It also doesn't stop values being swapped between rows of the same column.
+- **Doesn't protect against** a compromised application server, because the keys live in its memory. Without `@RowTag`, it also doesn't stop values being swapped between rows of the same column.
+
+## License
+
+Apache-2.0
 
 ## Build
 
@@ -99,5 +116,5 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 
 ## Roadmap
 
-- Next: Azure Key Vault, row-bound context (stops values being swapped between rows), Maven Central release.
-- The GCP module is checked for discovery and URI validation only; there is no Cloud KMS emulator to test against.
+- Next: Maven Central release.
+- Not tested against the real cloud: the GCP module is checked only for discovery and URI validation, because there is no Cloud KMS emulator. The Azure module runs against the Lowkey Vault emulator; `DefaultAzureCredential` itself is not exercised.

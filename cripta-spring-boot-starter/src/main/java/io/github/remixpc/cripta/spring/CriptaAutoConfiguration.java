@@ -14,6 +14,7 @@ import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.MasterKey;
 import io.github.remixpc.cripta.PasswordHasher;
 import io.github.remixpc.cripta.Purpose;
+import io.github.remixpc.cripta.RowTagger;
 import io.github.remixpc.cripta.StaticKeyProvider;
 import io.github.remixpc.cripta.StreamCipher;
 import io.github.remixpc.cripta.TokenService;
@@ -97,6 +98,15 @@ public class CriptaAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    @Conditional(OnKeysetCondition.Mac.class)
+    public RowTagger criptaRowTagger(KeyProvider keyProvider) {
+        RowTagger tagger = new RowTagger(keyProvider);
+        CriptaRegistry.register(tagger);
+        return tagger;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     @Conditional(OnKeysetCondition.Streaming.class)
     public StreamCipher criptaStreamCipher(KeyProvider keyProvider) {
         return new StreamCipher(keyProvider);
@@ -151,10 +161,12 @@ public class CriptaAutoConfiguration {
     static class CriptaHibernateConfiguration {
         @Bean
         HibernatePropertiesCustomizer criptaHibernatePropertiesCustomizer(FieldCipher fieldCipher,
-                ObjectProvider<DeterministicCipher> deterministic, ObjectProvider<BlindIndexer> blindIndexer) {
+                ObjectProvider<DeterministicCipher> deterministic, ObjectProvider<BlindIndexer> blindIndexer,
+                ObjectProvider<RowTagger> rowTagger) {
             CriptaRegistry.register(fieldCipher);
             deterministic.ifAvailable(CriptaRegistry::register);
             blindIndexer.ifAvailable(CriptaRegistry::register);
+            rowTagger.ifAvailable(CriptaRegistry::register);
             return properties -> {
             };
         }

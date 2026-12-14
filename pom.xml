@@ -6,10 +6,17 @@
 
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>0.3.0-SNAPSHOT</version>
+  <version>0.4.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
+  <url>https://github.com/remix-pc/cripta</url>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
 
   <modules>
     <module>cripta-core</module>
@@ -17,6 +24,7 @@
     <module>cripta-spring-boot-starter</module>
     <module>cripta-kms-aws</module>
     <module>cripta-kms-gcp</module>
+    <module>cripta-kms-azure</module>
     <module>cripta-kms-vault</module>
     <module>cripta-cli</module>
     <module>cripta-sample</module>
@@ -30,6 +38,9 @@
     <password4j.version>1.8.4</password4j.version>
     <tink-awskms.version>2.2.0</tink-awskms.version>
     <tink-gcpkms.version>1.12.0</tink-gcpkms.version>
+    <azure-keyvault-keys.version>4.13.2</azure-keyvault-keys.version>
+    <azure-identity.version>1.19.1</azure-identity.version>
+    <lowkey-vault.version>7.4.38</lowkey-vault.version>
     <picocli.version>4.7.7</picocli.version>
   </properties>
 

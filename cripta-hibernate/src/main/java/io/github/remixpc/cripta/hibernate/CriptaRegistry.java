@@ -4,6 +4,7 @@ import io.github.remixpc.cripta.BlindIndexer;
 import io.github.remixpc.cripta.CriptaException;
 import io.github.remixpc.cripta.DeterministicCipher;
 import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.RowTagger;
 
 /**
  * Hands the ciphers to the Hibernate types and listeners, which Hibernate instantiates itself.
@@ -14,6 +15,7 @@ public final class CriptaRegistry {
     private static volatile FieldCipher fieldCipher;
     private static volatile DeterministicCipher deterministicCipher;
     private static volatile BlindIndexer blindIndexer;
+    private static volatile RowTagger rowTagger;
 
     private CriptaRegistry() {
     }
@@ -30,6 +32,10 @@ public final class CriptaRegistry {
         blindIndexer = indexer;
     }
 
+    public static void register(RowTagger tagger) {
+        rowTagger = tagger;
+    }
+
     static FieldCipher fieldCipher() {
         return require(fieldCipher, "FieldCipher", "AEAD");
     }
@@ -40,6 +46,10 @@ public final class CriptaRegistry {
 
     static BlindIndexer blindIndexer() {
         return require(blindIndexer, "BlindIndexer", "MAC");
+    }
+
+    static RowTagger rowTagger() {
+        return require(rowTagger, "RowTagger", "MAC");
     }
 
     private static <T> T require(T value, String what, String keyset) {

@@ -4,8 +4,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 
 /**
- * JPA entity listener that fills {@link BlindIndex} fields. Declare it on every entity that has blind indexes:
- * {@code @EntityListeners(BlindIndexListener.class)}. Startup fails if it is missing.
+ * Fills {@link BlindIndex} fields only. Prefer {@link CriptaListener}, which also handles {@link RowTag}.
  */
 public class BlindIndexListener {
     @PrePersist

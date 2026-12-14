@@ -183,6 +183,29 @@ class ClienteEncryptionE2eTest {
                 .isInstanceOf(io.github.remixpc.cripta.SubjectCipher.SubjectForgottenException.class);
     }
 
+    @Autowired LaudoRepository laudos;
+
+    @Test
+    void rowTagDetectsResultsSwappedBetweenReports() {
+        Long positivo = laudos.save(new Laudo(1L, "positivo")).getId();
+        Long negativo = laudos.save(new Laudo(2L, "negativo")).getId();
+
+        jdbc.update("update laudo set resultado = (select resultado from laudo where id = ?) where id = ?", positivo, negativo);
+
+        assertThatThrownBy(() -> laudos.findById(negativo))
+                .isInstanceOf(io.github.remixpc.cripta.hibernate.RowTamperedException.class);
+        assertThat(laudos.findById(positivo)).map(Laudo::getResultado).contains("positivo");
+    }
+
+    @Test
+    void rowTagFollowsLegitimateUpdates() {
+        Laudo laudo = laudos.save(new Laudo(3L, "pendente"));
+        laudo.setResultado("negativo");
+        laudos.save(laudo);
+
+        assertThat(laudos.findById(laudo.getId())).map(Laudo::getResultado).contains("negativo");
+    }
+
     @Test
     void healthIsUpAndListsAllKeysets() {
         var health = criptaHealthIndicator.health();
