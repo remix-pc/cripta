@@ -194,6 +194,7 @@
               <excludeArtifacts>
                 <artifact>cripta-sample</artifact>
                 <artifact>cripta-benchmarks</artifact>
+                <artifact>cripta-quarkus-integration-tests</artifact>
               </excludeArtifacts>
             </configuration>
           </plugin>

@@ -281,7 +281,7 @@ class ClienteEncryptionE2eTest {
         invalidateStatus();
         assertThat(((Number) columnStatus("cpf").get("onOlderKeys")).longValue()).isPositive();
 
-        assertThat(criptaEndpoint.reencrypt().get("started")).isEqualTo(true);
+        assertThat(criptaEndpoint.reencrypt(null).get("started")).isEqualTo(true);
         long deadline = System.currentTimeMillis() + 30_000;
         while (!java.util.Set.of("done", "failed").contains(rotationService.job().state())) {
             assertThat(System.currentTimeMillis()).isLessThan(deadline);
@@ -297,10 +297,38 @@ class ClienteEncryptionE2eTest {
 
     @Autowired io.github.remixpc.cripta.spring.rotation.RotationService rotationService;
 
-    private void invalidateStatus() throws Exception {
-        var field = io.github.remixpc.cripta.spring.rotation.RotationService.class.getDeclaredField("statusCache");
-        field.setAccessible(true);
-        ((java.util.Map<?, ?>) field.get(rotationService)).clear();
+    @Autowired io.github.remixpc.cripta.BlindIndexer indexer;
+
+    /** After a MAC rotation every index is stale: POST {"job":"reindex"} recomputes them from the encrypted sources. */
+    @Test
+    void reindexJobRecomputesBlindAndSearchIndexes() throws Exception {
+        Cliente c = novo("Rita", "888");
+        c.setEndereco("Rua das Flores 10, Recife");
+        Long id = repository.save(c).getId();
+        String email = c.getEmail();
+        String bidx = raw("email_bidx", id);
+        String search = raw("endereco_search", id);
+        jdbc.update("update cliente set email_bidx = 'stale', endereco_search = ' stale ' where id = ?", id);
+        assertThat(repository.findByEmail(email)).isEmpty();
+
+        assertThat(rotationService.indexes()).anySatisfy(i -> assertThat(i.indexColumn()).isEqualTo("email_bidx"))
+                .anySatisfy(i -> assertThat(i.indexColumn()).isEqualTo("endereco_search"));
+        assertThat(criptaEndpoint.reencrypt("reindex").get("started")).isEqualTo(true);
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!java.util.Set.of("done", "failed").contains(rotationService.job().state())) {
+            assertThat(System.currentTimeMillis()).isLessThan(deadline);
+            Thread.sleep(50);
+        }
+
+        assertThat(rotationService.job().state()).isEqualTo("done");
+        assertThat(raw("email_bidx", id)).isEqualTo(bidx);
+        assertThat(raw("endereco_search", id)).isEqualTo(search);
+        assertThat(repository.findByEmail(email)).isPresent();
+        assertThat(criptaEndpoint.status().toString()).contains("endereco_search").doesNotContain("Flores");
+    }
+
+    private void invalidateStatus() {
+        rotationService.refreshStatus();
     }
 
     @Test

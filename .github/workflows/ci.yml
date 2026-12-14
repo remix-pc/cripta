@@ -34,3 +34,44 @@ jobs:
           name: surefire-reports
           path: '**/target/surefire-reports/'
           retention-days: 7
+
+  # The Quarkus extension as a native image (GraalVM/Mandrel, built in a container), against Postgres.
+  quarkus-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install modules
+        run: ./mvnw -B -ntp install -DskipTests -pl cripta-quarkus/integration-tests -am
+      - name: Native build and tests
+        run: ./mvnw -B -ntp verify -Dnative -f cripta-quarkus/integration-tests/pom.xml
+
+  # Previews of the next major versions. They report, but do not block.
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [hibernate8, quarkus4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install modules
+        run: ./mvnw -B -ntp install -DskipTests -pl cripta-hibernate -am
+      - name: Hibernate ORM 8
+        if: matrix.target == 'hibernate8'
+        run: ./mvnw -B -ntp -P hibernate8 verify -pl cripta-hibernate
+      - name: Quarkus 4
+        if: matrix.target == 'quarkus4'
+        run: ./mvnw -B -ntp -Dquarkus.version=4.0.2 verify -f cripta-quarkus/pom.xml

@@ -12,7 +12,7 @@ cripta follows [semantic versioning](https://semver.org) from 1.0.0: breaking ch
 - `@SearchIndex`, `SearchKind` and `SearchIndexes`
 - `CriptaAudit`
 - `ColumnMigrator.reindexSearch`
-- `cripta-quarkus` (new in 1.1)
+- `cripta-quarkus` (new in 1.1), and `CriptaRotation` (new in 1.2)
 - the `/actuator/cripta` response shape
 
 **`@Internal`, not API:** these are public only so cripta's own modules can share them. Don't use them.
