@@ -8,11 +8,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
-import org.springframework.data.relational.core.mapping.event.BeforeConvertCallback;
 
-/** Registers {@link CriptaJdbcCallbacks} when Spring Data JDBC and a {@link FieldCipher} (cripta starter) are present. */
+/** Registers {@link CriptaJdbcCallbacks} when Spring Data JDBC (not only Spring Data Relational) and a {@link FieldCipher} (cripta starter) are present. */
 @AutoConfiguration(afterName = "io.github.remixpc.cripta.spring.CriptaAutoConfiguration")
-@ConditionalOnClass(BeforeConvertCallback.class)
+@ConditionalOnClass(name = "org.springframework.data.jdbc.core.JdbcAggregateTemplate")
 @ConditionalOnBean(FieldCipher.class)
 public class CriptaJdbcAutoConfiguration {
     /** The callbacks, with tenant keys when a {@link TenantCipher} bean exists. */

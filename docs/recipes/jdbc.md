@@ -1,4 +1,4 @@
-# Spring Data JDBC and JdbcTemplate
+# Spring Data JDBC, R2DBC and JdbcTemplate
 
 **Spring Data JDBC**: add `cripta-spring-data-jdbc` next to the starter.
 
@@ -23,6 +23,14 @@ class Paciente {
 
   Use `toString()` for `LocalDate`, `Instant`, `Integer` and `Long`, and `toPlainString()` for `BigDecimal`. That is the text the JPA module encrypts, so the columns stay readable from both.
 - **Limits:** derived queries can't match encrypted columns. Tenant keys work with `CriptaTenant`.
+
+**Spring Data R2DBC** (reactive): add `cripta-spring-data-r2dbc`. It uses the same `@Encrypted` (`io.github.remixpc.cripta.jdbc.Encrypted`), the same column format and the same rules: only root fields, because R2DBC has no embedded objects or child entities. With tenant keys, put the tenant in the Reactor context, since thread-locals don't follow reactive chains:
+
+```java
+repo.save(fatura).contextWrite(CriptaR2dbcCallbacks.tenant("acme"));
+```
+
+Tenant keys are kept in a table read over JDBC, so they need a `DataSource` next to R2DBC.
 
 **JdbcTemplate**: call `FieldCipher` directly, with the same context you would use in JPA:
 

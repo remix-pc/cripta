@@ -44,6 +44,8 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | Operations | `/actuator/cripta`, Micrometer | rotation status per column, background re-encryption, `cripta.operations` metrics |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
 | Without JPA | `cripta-spring-data-jdbc` | `@Encrypted` on Spring Data JDBC aggregates, nested objects included; same column format |
+| Reactive | `cripta-spring-data-r2dbc` | `@Encrypted` on Spring Data R2DBC entities and records; tenant from the Reactor context |
+| Quarkus | `cripta-quarkus` | keys from config, `@Encrypted` on Hibernate ORM, injectable ciphers (JVM mode) |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
 

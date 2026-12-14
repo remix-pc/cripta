@@ -5,3 +5,10 @@ target/
 *.keyset.json
 .env
 .jqwik-database
+
+# Maven credentials (Central token, GPG): never commit
+settings.xml
+settings-security.xml
+*.gpg
+*.asc
+.mvn/settings.xml

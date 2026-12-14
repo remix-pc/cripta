@@ -6,7 +6,7 @@
 
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
@@ -35,6 +35,8 @@
     <module>cripta-jackson</module>
     <module>cripta-jackson2</module>
     <module>cripta-spring-data-jdbc</module>
+    <module>cripta-spring-data-r2dbc</module>
+    <module>cripta-quarkus</module>
     <module>cripta-spring-boot-starter</module>
     <module>cripta-kms-aws</module>
     <module>cripta-kms-gcp</module>
@@ -85,6 +87,11 @@
       <dependency>
         <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-spring-data-jdbc</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-spring-data-r2dbc</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

@@ -8,7 +8,8 @@ Field-level encryption for Java, JPA and Spring Boot, built on Google Tink. Encr
   - [Multi-tenant apps](recipes/multi-tenant.md)
   - [Rotating keys](recipes/rotation.md)
   - [Searching encrypted data](recipes/search.md)
-  - [Spring Data JDBC and JdbcTemplate](recipes/jdbc.md)
+  - [Spring Data JDBC, R2DBC and JdbcTemplate](recipes/jdbc.md)
+  - [Quarkus](recipes/quarkus.md)
 - [Threat model](threat-model.md): what cripta protects against, and what it doesn't.
 - [API stability](stability.md): what is frozen for 1.0.
 - [Migrating to 1.0](migration.md)

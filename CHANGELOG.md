@@ -2,6 +2,12 @@
 
 From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
 
+## 1.1.0 (unreleased)
+
+- **Spring Data R2DBC:** new `cripta-spring-data-r2dbc`, for reactive apps. Same annotation and column format as JDBC; tenants come from the Reactor context.
+- **Quarkus:** new `cripta-quarkus` extension for Quarkus 3.40, JVM mode. Keys come from config, `@Encrypted` works on Hibernate ORM, and ciphers are injectable.
+- **Spring Data JDBC:** the encryption engine is shared with R2DBC (`RelationalEncryption`, internal). Saves are matched to their objects across threads.
+
 ## 1.0.0 — 2026-12-13
 
 - **Search reindex:** `ColumnMigrator.reindexSearch` and `cripta reindex-search` recompute `@SearchIndex` columns after rotating the MAC keyset. `reindex` and `reindex-search` take `--tenant-column` for values under tenant keys.
