@@ -2,14 +2,14 @@ package io.github.remixpc.cripta.quarkus.deployment;
 
 import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.Purpose;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 
 /** Fresh cleartext keysets for a test app. */
 final class TestKeys {
     private TestKeys() {
     }
 
-    static QuarkusUnitTest withKeys(QuarkusUnitTest test, Purpose... purposes) {
+    static QuarkusExtensionTest withKeys(QuarkusExtensionTest test, Purpose... purposes) {
         test.overrideConfigKey("cripta.allow-cleartext-keyset", "true")
                 .overrideConfigKey("quarkus.datasource.db-kind", "h2")
                 .overrideConfigKey("quarkus.datasource.jdbc.url", "jdbc:h2:mem:cripta;DB_CLOSE_DELAY=-1")

@@ -48,4 +48,24 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+  <profiles>
+    <!-- Preview: build and test against Hibernate ORM 8 (./mvnw -P hibernate8 ...). -->
+    <profile>
+      <id>hibernate8</id>
+      <properties>
+        <hibernate8.version>8.0.0.CR3</hibernate8.version>
+      </properties>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-platform</artifactId>
+            <version>${hibernate8.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+    </profile>
+  </profiles>
 </project>

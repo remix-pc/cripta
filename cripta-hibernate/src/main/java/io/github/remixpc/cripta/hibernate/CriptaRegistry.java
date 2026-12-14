@@ -20,6 +20,7 @@ public final class CriptaRegistry {
     private static volatile JsonSupport json;
     private static volatile boolean tenantStrict;
     private static final java.util.Set<EncryptedColumn> COLUMNS = new java.util.concurrent.CopyOnWriteArraySet<>();
+    private static final java.util.Set<IndexColumn> INDEXES = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     private CriptaRegistry() {
     }
@@ -94,6 +95,16 @@ public final class CriptaRegistry {
     }
 
     /** Every {@link Encrypted} column of the entities mapped so far (filled when a SessionFactory starts). */
+    /** {@code @BlindIndex} and {@code @SearchIndex} columns computed from {@code @Encrypted} sources. */
+    @io.github.remixpc.cripta.Internal
+    public static java.util.List<IndexColumn> indexColumns() {
+        return java.util.List.copyOf(INDEXES);
+    }
+
+    static void addIndex(IndexColumn index) {
+        INDEXES.add(index);
+    }
+
     public static java.util.List<EncryptedColumn> encryptedColumns() {
         return java.util.List.copyOf(COLUMNS);
     }

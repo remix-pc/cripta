@@ -7,7 +7,7 @@ import io.github.remixpc.cripta.PasswordHasher;
 import io.github.remixpc.cripta.Purpose;
 import io.github.remixpc.cripta.hibernate.CriptaRegistry;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CriptaExtensionTest {
     @RegisterExtension
-    static final QuarkusUnitTest app = TestKeys.withKeys(new QuarkusUnitTest()
+    static final QuarkusExtensionTest app = TestKeys.withKeys(new QuarkusExtensionTest()
             .withApplicationRoot(jar -> jar.addClasses(Cliente.class, TestKeys.class)), Purpose.AEAD, Purpose.MAC);
 
     @Inject EntityManager em;

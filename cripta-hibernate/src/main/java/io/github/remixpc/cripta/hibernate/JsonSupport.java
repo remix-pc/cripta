@@ -17,22 +17,35 @@ public interface JsonSupport {
     /** Jackson 3 ({@code tools.jackson.databind.json.JsonMapper}) or Jackson 2 ({@code ObjectMapper}). */
     static JsonSupport of(Object mapper) {
         if (mapper.getClass().getName().startsWith("tools.jackson.")) {
-            return new Jackson3Json((tools.jackson.databind.ObjectMapper) mapper);
+            return adapter("Jackson3Json", mapper);
         }
-        if (mapper instanceof com.fasterxml.jackson.databind.ObjectMapper jackson2) {
-            return new Jackson2Json(jackson2);
+        if (mapper.getClass().getName().startsWith("com.fasterxml.jackson.")) {
+            return adapter("Jackson2Json", mapper);
         }
         throw new CriptaException("Unsupported JSON mapper " + mapper.getClass().getName());
     }
 
     static JsonSupport detect() {
         if (present("tools.jackson.databind.json.JsonMapper")) {
-            return new Jackson3Json(tools.jackson.databind.json.JsonMapper.builder().build());
+            return adapter("Jackson3Json", null);
         }
         if (present("com.fasterxml.jackson.databind.ObjectMapper")) {
-            return new Jackson2Json(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
+            return adapter("Jackson2Json", null);
         }
         throw new CriptaException("@Encrypted on complex types needs Jackson (3 or 2) on the classpath");
+    }
+
+    /**
+     * Creates an adapter by name, so that a native image links only the Jackson that is present (Quarkus registers
+     * them for reflection). A null mapper means the adapter's default mapper.
+     */
+    private static JsonSupport adapter(String name, Object mapper) {
+        try {
+            return (JsonSupport) Class.forName(JsonSupport.class.getName() + "$" + name)
+                    .getDeclaredConstructor(Object.class).newInstance(mapper);
+        } catch (ReflectiveOperationException e) {
+            throw new CriptaException("Could not set up JSON support (" + name + ")", e);
+        }
     }
 
     private static boolean present(String className) {
@@ -47,8 +60,9 @@ public interface JsonSupport {
     final class Jackson3Json implements JsonSupport {
         private final tools.jackson.databind.ObjectMapper mapper;
 
-        Jackson3Json(tools.jackson.databind.ObjectMapper mapper) {
-            this.mapper = mapper;
+        public Jackson3Json(Object mapper) {
+            this.mapper = mapper == null ? tools.jackson.databind.json.JsonMapper.builder().build()
+                    : (tools.jackson.databind.ObjectMapper) mapper;
         }
 
         @Override
@@ -65,8 +79,9 @@ public interface JsonSupport {
     final class Jackson2Json implements JsonSupport {
         private final com.fasterxml.jackson.databind.ObjectMapper mapper;
 
-        Jackson2Json(com.fasterxml.jackson.databind.ObjectMapper mapper) {
-            this.mapper = mapper;
+        public Jackson2Json(Object mapper) {
+            this.mapper = mapper == null ? new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+                    : (com.fasterxml.jackson.databind.ObjectMapper) mapper;
         }
 
         @Override

@@ -248,10 +248,16 @@ public final class ColumnMigrator {
      * each row is read from {@code tenantColumn}.
      */
     public Result reindex(ReindexSpec spec, String tenantColumn, TenantCipher tenants) throws SQLException {
+        return reindex(spec, tenantColumn, tenants, BatchListener.NONE);
+    }
+
+    /** Like {@link #reindex(ReindexSpec, String, TenantCipher)}, reporting progress after each batch. */
+    public Result reindex(ReindexSpec spec, String tenantColumn, TenantCipher tenants, BatchListener listener)
+            throws SQLException {
         require(blindIndexer, "MAC");
         return reindexRows(spec.table(), spec.idColumn(), spec.sourceColumn(), spec.sourceContext(),
                 spec.sourceMode(), spec.indexColumn(), tenantColumn, tenants,
-                plain -> blindIndexer.index(spec.indexName(), plain, spec.normalize(), spec.bytes()));
+                plain -> blindIndexer.index(spec.indexName(), plain, spec.normalize(), spec.bytes()), listener);
     }
 
     /** Recomputes the tokens of a {@code @SearchIndex} column from its encrypted source. Null sources are skipped. */
@@ -263,16 +269,24 @@ public final class ColumnMigrator {
     /** Like {@link #reindexSearch(SearchReindexSpec)}, reading each row's tenant from {@code tenantColumn}. */
     @Experimental
     public Result reindexSearch(SearchReindexSpec spec, String tenantColumn, TenantCipher tenants) throws SQLException {
+        return reindexSearch(spec, tenantColumn, tenants, BatchListener.NONE);
+    }
+
+    /** Like {@link #reindexSearch(SearchReindexSpec, String, TenantCipher)}, reporting progress after each batch. */
+    @Experimental
+    public Result reindexSearch(SearchReindexSpec spec, String tenantColumn, TenantCipher tenants,
+                                BatchListener listener) throws SQLException {
         require(blindIndexer, "MAC");
         return reindexRows(spec.table(), spec.idColumn(), spec.sourceColumn(), spec.sourceContext(),
                 spec.sourceMode(), spec.indexColumn(), tenantColumn, tenants,
                 plain -> blindIndexer.searchTokens(spec.indexName(), plain, spec.kind(), spec.normalize(),
-                        spec.minLength(), spec.maxLength(), spec.bytes()));
+                        spec.minLength(), spec.maxLength(), spec.bytes()), listener);
     }
 
     private Result reindexRows(String table, String idColumn, String sourceColumn, String sourceContext,
                                Mode sourceMode, String indexColumn, String tenantColumn, TenantCipher tenants,
-                               java.util.function.Function<String, String> index) throws SQLException {
+                               java.util.function.Function<String, String> index,
+                               BatchListener listener) throws SQLException {
         require(sourceMode == Mode.DETERMINISTIC ? deterministicCipher : fieldCipher,
                 sourceMode == Mode.DETERMINISTIC ? "DAEAD" : "AEAD");
         if (tenantColumn != null) {
@@ -294,7 +308,7 @@ public final class ColumnMigrator {
                 plain = fieldCipher.decrypt(stored, sourceContext);
             }
             return index.apply(plain);
-        }, BatchListener.NONE);
+        }, listener);
     }
 
     @FunctionalInterface

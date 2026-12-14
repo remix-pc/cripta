@@ -68,6 +68,46 @@ public class CriptaIntegrator implements Integrator {
                     table, idColumn, property.getColumns().get(0).getName(), context, encrypted.mode(),
                     field.getType() == byte[].class, tenantColumn));
         }
+        String entityName = EncryptedType.simpleName(type.getName());
+        for (BlindIndexes.Binding b : BlindIndexes.bindings(type)) {
+            addIndex(entity, entityName, table, idColumn, tenantColumn, b.source(), b.index(), b.name(), false,
+                    b.annotation().normalize(), b.annotation().bytes(), null, 0, 0);
+        }
+        for (SearchIndexes.Binding b : SearchIndexes.bindings(type)) {
+            SearchIndex a = b.annotation();
+            addIndex(entity, entityName, table, idColumn, tenantColumn, b.source(), b.index(), b.name(), true,
+                    a.normalize(), a.bytes(), a.kind(), a.minLength(), a.maxLength());
+        }
+    }
+
+    /** Records an index whose source is a single {@code @Encrypted} String column; others can't be reindexed by SQL. */
+    private static void addIndex(PersistentClass entity, String entityName, String table, String idColumn,
+                                 String tenantColumn, java.lang.reflect.Field source, java.lang.reflect.Field index,
+                                 String name, boolean search, io.github.remixpc.cripta.Normalize normalize, int bytes,
+                                 io.github.remixpc.cripta.SearchKind kind, int minLength, int maxLength) {
+        Encrypted encrypted = source.getAnnotation(Encrypted.class);
+        if (encrypted == null || source.getType() != String.class) {
+            return;
+        }
+        String sourceColumn = singleColumn(entity, source.getName());
+        String indexColumn = singleColumn(entity, index.getName());
+        if (sourceColumn == null || indexColumn == null) {
+            return;
+        }
+        String context = encrypted.context().isBlank()
+                ? EncryptedType.simpleName(source.getDeclaringClass().getName()) + "." + source.getName()
+                : encrypted.context();
+        CriptaRegistry.addIndex(new IndexColumn(entityName, table, idColumn, sourceColumn, context, encrypted.mode(),
+                indexColumn, name, search, normalize, bytes, kind, minLength, maxLength, tenantColumn));
+    }
+
+    private static String singleColumn(PersistentClass entity, String property) {
+        try {
+            var columns = entity.getRecursiveProperty(property).getColumns();
+            return columns.size() == 1 ? columns.get(0).getName() : null;
+        } catch (org.hibernate.MappingException e) {
+            return null;
+        }
     }
 
     /** The column of the {@code @TenantId} or {@link TenantColumn} field, if there is one. */
