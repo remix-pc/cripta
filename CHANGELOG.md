@@ -2,7 +2,7 @@
 
 From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
 
-## 1.1.0 (unreleased)
+## 1.1.0 — 2026-12-14
 
 - **Spring Data R2DBC:** new `cripta-spring-data-r2dbc`, for reactive apps. Same annotation and column format as JDBC; tenants come from the Reactor context.
 - **Quarkus:** new `cripta-quarkus` extension for Quarkus 3.40, JVM mode. Keys come from config, `@Encrypted` works on Hibernate ORM, and ciphers are injectable.
