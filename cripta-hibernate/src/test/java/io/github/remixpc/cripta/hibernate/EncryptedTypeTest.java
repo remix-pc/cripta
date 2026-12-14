@@ -186,7 +186,8 @@ class EncryptedTypeTest {
                                 Encrypted.Mode.RANDOMIZED, true),
                         new EncryptedColumn("Paciente", "cartaoSus", "Paciente", "id", "cartaoSus", "Paciente.cartaoSus",
                                 Encrypted.Mode.DETERMINISTIC, false))
-                .noneMatch(c -> c.property().equals("nome") || c.property().equals("emailBidx"));
+                .noneMatch(c -> c.entity().equals("Paciente")
+                        && (c.property().equals("nome") || c.property().equals("emailBidx"))); // the registry is static: other test classes add theirs
     }
 
     @Test
