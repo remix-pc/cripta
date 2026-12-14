@@ -19,7 +19,9 @@ class Cliente {
   private String rowTag;                                // values copied from another row fail on load
 }
 
-repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"));
+interface ClienteRepository extends JpaRepository<Cliente, Long> {
+  Optional<Cliente> findByEmail(String email);          // runs on emailBidx: finds " MARIA@x.com"
+}
 ```
 
 | What | API | Under the hood |
@@ -30,6 +32,7 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 | Passwords | `PasswordHasher` | Argon2id (OWASP params), optional pepper, `needsRehash` |
 | Files and streams | `StreamCipher` | AES-256-GCM-HKDF, 4 KB segments, flat memory |
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
+| Encrypted JSON | `@JsonEncrypted` (`cripta-jackson`) | DTOs, messages, cache: any type, same format as the database |
 | Row integrity | `@RowTag`, `RowTagger` | HMAC over id + plaintext; detects values swapped between rows |
 | Right to erasure (LGPD) | `SubjectCipher` | one key per person; `forget(id)` makes their data unreadable |
 | Rotation and adoption | `ColumnMigrator`, `cripta` CLI | batch re-encrypt, reindex, encrypt existing plaintext |
@@ -42,7 +45,7 @@ repo.findByEmailBidx(BlindIndexes.of(Cliente.class, "emailBidx", "Maria@X.com"))
 <dependency>
   <groupId>io.github.remixpc.cripta</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.4.0-SNAPSHOT</version>
+  <version>0.5.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -69,6 +72,21 @@ The app refuses to start in these cases:
 The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password.iterations`, `cripta.password.parallelism` and `cripta.password.pepper`.
 
 `/actuator/health/cripta` shows how many keys each keyset has and the id of its primary key. It never shows key material.
+
+## Searching encrypted fields with Spring Data
+
+A derived query on a property with a `@BlindIndex`, like `findByEmail`, `existsByEmail`, `countByEmailAndNome` or `findByEmailIn(list, sort)`, runs on the index column. The argument is normalized the same way. Only equality, `In`, `IsNull` and their negations work on these properties, because the index can't answer `Containing`, `StartingWith` or ranges. Any other shape stops the app at startup with a hint to use `@Query` with `BlindIndexes.of(...)`. Deterministic `@Encrypted` fields need nothing: `findByCartaoSus(x)` already works. To turn this off, set `cripta.repositories.blind-index-queries=false`.
+
+## Encrypted JSON
+
+Add `cripta-jackson` and annotate DTO fields with `@JsonEncrypted`. The starter registers the module in Spring Boot's `JsonMapper` (Jackson 3).
+
+```java
+record ClienteMessage(Long id, String nome, @JsonEncrypted String cpf, @JsonEncrypted Endereco endereco) {}
+// {"id":1,"nome":"Maria","cpf":"cripta1:AQ...","endereco":"cripta1:AU..."}
+```
+
+Strings are encrypted as they are. Other types (numbers, dates, objects, lists) are written as JSON first. The context defaults to `SimpleClassName.property`. Reading rejects plaintext and values moved from another field. Use it on DTOs, not on entities: an entity's `@Encrypted` protects the database, and its API output stays plaintext.
 
 ## Rotating keys
 

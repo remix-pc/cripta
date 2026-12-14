@@ -206,6 +206,38 @@ class ClienteEncryptionE2eTest {
         assertThat(laudos.findById(laudo.getId())).map(Laudo::getResultado).contains("negativo");
     }
 
+    @Autowired tools.jackson.databind.json.JsonMapper json;
+
+    @Test
+    void derivedQueriesOnEncryptedEmailUseTheBlindIndex() {
+        Cliente a = novo("Zeca", "1");
+        a.setEmail("Zeca.Lima@Exemplo.com");
+        Cliente b = novo("Yara", "2");
+        b.setEmail("yara@exemplo.com");
+        Long ida = repository.save(a).getId();
+        Long idb = repository.save(b).getId();
+
+        assertThat(repository.findByEmail(" ZECA.lima@exemplo.com")).map(Cliente::getId).contains(ida);
+        assertThat(repository.findByEmail("ninguem@exemplo.com")).isEmpty();
+        assertThat(repository.existsByEmail("YARA@exemplo.com")).isTrue();
+        assertThat(repository.countByEmailAndNome("yara@exemplo.com", "Yara")).isEqualTo(1);
+        assertThat(repository.countByEmailAndNome("yara@exemplo.com", "Outra")).isZero();
+        assertThat(repository.findByEmailIn(java.util.List.of("yara@exemplo.com", "zeca.lima@exemplo.com"),
+                org.springframework.data.domain.Sort.by("nome"))).extracting(Cliente::getId).containsExactly(idb, ida);
+        assertThat(repository.findByEmailOrNomeOrderByNomeAsc("zeca.lima@exemplo.com", "Yara"))
+                .extracting(Cliente::getId).containsExactly(idb, ida);
+    }
+
+    @Test
+    void jsonMessagesCarrySensitiveFieldsEncrypted() {
+        ClienteMessage msg = new ClienteMessage(1L, "Maria", "123.456.789-09", LocalDate.of(1990, 5, 17));
+
+        String body = json.writeValueAsString(msg);
+
+        assertThat(body).contains("\"nome\":\"Maria\"").doesNotContain("123.456", "1990");
+        assertThat(json.readValue(body, ClienteMessage.class)).isEqualTo(msg);
+    }
+
     @Test
     void healthIsUpAndListsAllKeysets() {
         var health = criptaHealthIndicator.health();

@@ -127,6 +127,29 @@ public class CriptaAutoConfiguration {
                 32), pepper);
     }
 
+    /** {@code @JsonEncrypted} in every JsonMapper Spring Boot builds. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.github.remixpc.cripta.jackson.CriptaJacksonModule")
+    static class Jackson {
+        @Bean
+        @ConditionalOnMissingBean
+        public io.github.remixpc.cripta.jackson.CriptaJacksonModule criptaJacksonModule(FieldCipher cipher) {
+            return new io.github.remixpc.cripta.jackson.CriptaJacksonModule(cipher);
+        }
+    }
+
+    /** Derived queries such as findByEmail(x) search the blind index of email. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.data.jpa.repository.support.JpaRepositoryFactoryBean")
+    @ConditionalOnBooleanProperty(name = "cripta.repositories.blind-index-queries", matchIfMissing = true)
+    static class Repositories {
+        @Bean
+        static io.github.remixpc.cripta.spring.data.BlindIndexRepositoryPostProcessor criptaBlindIndexRepositoryPostProcessor(
+                org.springframework.beans.factory.BeanFactory beanFactory) {
+            return new io.github.remixpc.cripta.spring.data.BlindIndexRepositoryPostProcessor(beanFactory);
+        }
+    }
+
     /** Database jobs and per-person keys; need a DataSource. */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(DataSource.class)

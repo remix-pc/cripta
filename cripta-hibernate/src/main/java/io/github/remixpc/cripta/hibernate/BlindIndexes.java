@@ -32,6 +32,20 @@ public final class BlindIndexes {
         throw new CriptaException("No @BlindIndex field '" + indexField + "' on " + entityClass.getName());
     }
 
+    /**
+     * The {@link BlindIndex} field computed from {@code sourceField}, if any. Used to turn {@code findByEmail(x)}
+     * into a lookup on the index.
+     */
+    public static java.util.Optional<String> indexFieldFor(Class<?> entityClass, String sourceField) {
+        List<Binding> matches = bindings(entityClass).stream()
+                .filter(b -> b.source().getName().equals(sourceField)).toList();
+        if (matches.size() > 1) {
+            throw new CriptaException(entityClass.getName() + "." + sourceField + " has more than one @BlindIndex; "
+                    + "query the index field you want with BlindIndexes.of(...)");
+        }
+        return matches.stream().findFirst().map(b -> b.index().getName());
+    }
+
     /** Recomputes every blind index of the entity from its current values. */
     static void refresh(Object entity) {
         for (Binding binding : bindings(entity.getClass())) {

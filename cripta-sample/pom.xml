@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.github.remixpc.cripta</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.4.0-SNAPSHOT</version>
+    <version>0.5.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-sample</artifactId>
   <description>Spring Boot + Postgres sample used by the end-to-end tests.</description>
@@ -21,8 +21,16 @@
       <artifactId>cripta-spring-boot-starter</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.github.remixpc.cripta</groupId>
+      <artifactId>cripta-jackson</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jackson</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
