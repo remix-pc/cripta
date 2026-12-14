@@ -6,7 +6,7 @@
   <parent>
     <groupId>io.github.remix-pc</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.7.0-SNAPSHOT</version>
+    <version>0.8.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-spring-boot-starter</artifactId>
   <name>cripta-spring-boot-starter</name>
@@ -68,6 +68,11 @@
     <dependency>
       <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-jackson2</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-core</artifactId>
       <optional>true</optional>
     </dependency>
     <dependency>

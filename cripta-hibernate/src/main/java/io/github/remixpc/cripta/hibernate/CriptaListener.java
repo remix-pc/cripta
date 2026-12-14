@@ -14,6 +14,7 @@ public class CriptaListener {
     @PreUpdate
     public void beforeWrite(Object entity) {
         BlindIndexes.refresh(entity);
+        SearchIndexes.refresh(entity);
         RowTags.refresh(entity);
     }
 

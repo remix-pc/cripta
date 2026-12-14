@@ -49,6 +49,7 @@ class ClienteEncryptionE2eTest {
         registry.add("cripta.master-key", () -> MASTER);
         registry.add("cripta.subjects.enabled", () -> "true");
         registry.add("cripta.rotation.pause", () -> "0ms");
+        registry.add("cripta.audit.enabled", () -> "true");
         registry.add("management.endpoints.web.exposure.include", () -> "health,cripta");
         for (Purpose p : Purpose.values()) {
             // The app runs on a rotated AEAD keyset; OLD_AEAD holds only the previous key, to write "old" rows.
@@ -59,6 +60,17 @@ class ClienteEncryptionE2eTest {
             }
             String json = Keysets.toEncryptedJson(handle, MasterKey.fromBase64(MASTER), p);
             registry.add(p.propertyName(), () -> json);
+        }
+    }
+
+    static final java.util.List<io.github.remixpc.cripta.CriptaAudit.AccessEvent> AUDIT =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class AuditSink {
+        @org.springframework.context.annotation.Bean
+        io.github.remixpc.cripta.CriptaAudit.Sink criptaAuditSink() {
+            return AUDIT::add;
         }
     }
 
@@ -300,6 +312,44 @@ class ClienteEncryptionE2eTest {
                 .tag("outcome", "success").counter().count()).isPositive();
         assertThat(meters.get("cripta.operations").tag("primitive", "field").tag("operation", "decrypt")
                 .tag("outcome", "failure").counter().count()).isPositive();
+    }
+
+    @Test
+    void springDataSearchesEncryptedAddressesByWordPrefix() {
+        Cliente a = novo("Beatriz", "1");
+        a.setEndereco("Rua das Gardênias 45, Olinda - PE");
+        Cliente b = novo("Bruno", "2");
+        b.setEndereco("Avenida Gardenal 10, Recife - PE");
+        Cliente c = novo("Bianca", "3");
+        c.setEndereco("Travessa Olindina 7, Natal - RN");
+        repository.saveAll(java.util.List.of(a, b, c));
+
+        assertThat(raw("endereco", a.getId())).startsWith("cripta1:").doesNotContain("Gard");
+        assertThat(raw("endereco_search", a.getId())).doesNotContain("gard", "olinda");
+        assertThat(repository.findByEnderecoContaining("gardenia")).extracting(Cliente::getNome)
+                .containsExactly("Beatriz"); // "gardenal" shares the 8-letter prefix: filtered out
+        assertThat(repository.findByEnderecoContaining("GARD olin")).extracting(Cliente::getNome)
+                .containsExactly("Beatriz");
+        assertThat(repository.countByEnderecoContaining("olind")).isEqualTo(2);
+        assertThat(repository.findByEnderecoContainingAndNome("gard", "Bruno")).extracting(Cliente::getNome)
+                .containsExactly("Bruno");
+        assertThatThrownBy(() -> repository.findByEnderecoContaining("ga")).hasMessageContaining("at least 3");
+    }
+
+    @Test
+    void auditEventsNameTheEncryptedFieldsButNeverTheValues() {
+        Long id = repository.save(novo("Auditada", "999.888.777-66")).getId();
+        AUDIT.clear();
+
+        repository.findById(id);
+
+        assertThat(AUDIT).anySatisfy(e -> {
+            assertThat(e.action()).isEqualTo(io.github.remixpc.cripta.CriptaAudit.Action.READ);
+            assertThat(e.entity()).isEqualTo("Cliente");
+            assertThat(e.id()).isEqualTo(String.valueOf(id));
+            assertThat(e.fields()).contains("cpf", "email", "endereco");
+        });
+        assertThat(AUDIT.toString()).doesNotContain("999.888");
     }
 
     @Test

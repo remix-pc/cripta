@@ -22,6 +22,7 @@ public class Fatura {
     @GeneratedValue
     private Long id;
 
+    @io.github.remixpc.cripta.hibernate.TenantColumn
     private String tenant;
 
     @Encrypted

@@ -183,6 +183,35 @@ public final class ColumnMigrator {
         }, listener);
     }
 
+    /**
+     * Re-encrypts tenant values that are not on their tenant's primary key (after {@link TenantCipher#rotate}),
+     * reading the tenant of each row from {@code tenantColumn}. With {@code onlyTenant}, only that tenant's rows.
+     * Values under the application key or in plaintext are left alone.
+     */
+    public Result reencryptTenantValues(ReencryptSpec spec, String tenantColumn, String onlyTenant,
+                                        TenantCipher tenants, BatchListener listener) throws SQLException {
+        identifiers(tenantColumn);
+        if (spec.mode() == Mode.DETERMINISTIC) {
+            throw new CriptaException("Deterministic columns use the application key, not tenant keys");
+        }
+        return run(spec.table(), spec.idColumn(), spec.column(), spec.column(), spec.binary(), tenantColumn,
+                onlyTenant, (id, value, tenant) -> {
+                    if (tenant == null || !(spec.binary() ? TenantCipher.isTenantValue((byte[]) value)
+                            : TenantCipher.isTenantValue((String) value))) {
+                        return null;
+                    }
+                    if (spec.binary()) {
+                        byte[] stored = (byte[]) value;
+                        return tenants.usesPrimaryKey(tenant, stored) ? null
+                                : tenants.encryptBytes(tenant, tenants.decryptBytes(tenant, stored, spec.context()),
+                                spec.context());
+                    }
+                    String stored = (String) value;
+                    return tenants.usesPrimaryKey(tenant, stored) ? null
+                            : tenants.encrypt(tenant, tenants.decrypt(tenant, stored, spec.context()), spec.context());
+                }, listener);
+    }
+
     public Result reindex(ReindexSpec spec) throws SQLException {
         require(blindIndexer, "MAC");
         require(spec.sourceMode() == Mode.DETERMINISTIC ? deterministicCipher : fieldCipher,
@@ -201,12 +230,26 @@ public final class ColumnMigrator {
         Object apply(Object id, Object sourceValue);
     }
 
+    @FunctionalInterface
+    private interface OwnerTransform {
+        Object apply(Object id, Object sourceValue, String owner);
+    }
+
     private Result run(String table, String idColumn, String sourceColumn, String targetColumn, boolean binary,
                        RowTransform transform, BatchListener listener) throws SQLException {
-        String selectFirst = "select " + idColumn + ", " + sourceColumn + " from " + table
-                + " where " + sourceColumn + " is not null order by " + idColumn;
-        String selectNext = "select " + idColumn + ", " + sourceColumn + " from " + table
-                + " where " + sourceColumn + " is not null and " + idColumn + " > ? order by " + idColumn;
+        return run(table, idColumn, sourceColumn, targetColumn, binary, null, null,
+                (id, value, owner) -> transform.apply(id, value), listener);
+    }
+
+    /** {@code ownerColumn}, if set, is read with each row; {@code onlyOwner}, if set, limits the rows to one owner. */
+    private Result run(String table, String idColumn, String sourceColumn, String targetColumn, boolean binary,
+                       String ownerColumn, String onlyOwner, OwnerTransform transform, BatchListener listener)
+            throws SQLException {
+        String columns = idColumn + ", " + sourceColumn + (ownerColumn == null ? "" : ", " + ownerColumn);
+        String filter = sourceColumn + " is not null" + (onlyOwner == null ? "" : " and " + ownerColumn + " = ?");
+        String selectFirst = "select " + columns + " from " + table + " where " + filter + " order by " + idColumn;
+        String selectNext = "select " + columns + " from " + table + " where " + filter + " and " + idColumn
+                + " > ? order by " + idColumn;
         // Compare-and-set: a row the application changed since it was read is skipped, never overwritten.
         String update = "update " + table + " set " + targetColumn + " = ? where " + idColumn + " = ? and "
                 + sourceColumn + " = ?";
@@ -223,15 +266,20 @@ public final class ColumnMigrator {
                     int rows = 0;
                     try (PreparedStatement select = connection.prepareStatement(lastId == null ? selectFirst : selectNext)) {
                         select.setMaxRows(batchSize);
+                        int p = 1;
+                        if (onlyOwner != null) {
+                            select.setString(p++, onlyOwner);
+                        }
                         if (lastId != null) {
-                            select.setObject(1, lastId);
+                            select.setObject(p, lastId);
                         }
                         try (ResultSet rs = select.executeQuery()) {
                             while (rs.next()) {
                                 rows++;
                                 lastId = rs.getObject(1);
                                 Object value = binary ? rs.getBytes(2) : rs.getString(2);
-                                Object replacement = transform.apply(lastId, value);
+                                Object replacement = transform.apply(lastId, value,
+                                        ownerColumn == null ? null : rs.getString(3));
                                 if (replacement != null) {
                                     changes.add(new Object[]{replacement, lastId, value});
                                 }

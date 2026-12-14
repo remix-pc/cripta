@@ -11,9 +11,15 @@ import io.github.remixpc.cripta.ColumnMigrator;
  * @param idColumn physical id column
  * @param column   physical column name
  * @param context  context the values are bound to
+ * @param tenantColumn physical column holding the tenant ({@code @TenantId} or {@link TenantColumn}), or null
  */
 public record EncryptedColumn(String entity, String property, String table, String idColumn, String column,
-                              String context, Encrypted.Mode mode, boolean binary) {
+                              String context, Encrypted.Mode mode, boolean binary, String tenantColumn) {
+    public EncryptedColumn(String entity, String property, String table, String idColumn, String column,
+                           String context, Encrypted.Mode mode, boolean binary) {
+        this(entity, property, table, idColumn, column, context, mode, binary, null);
+    }
+
     /** The migrator spec for this column. */
     public ColumnMigrator.ReencryptSpec reencryptSpec(boolean fromPlaintext) {
         return new ColumnMigrator.ReencryptSpec(table, idColumn, column, context,

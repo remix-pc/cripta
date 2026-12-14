@@ -10,19 +10,27 @@ import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * One AES-256-GCM keyset per owner (person or tenant), stored encrypted by the application AEAD keyset, created on
- * first use, cached for a while and deletable. Shared by {@link SubjectCipher} and {@link TenantCipher}.
+ * One AES-256-GCM keyset per owner (person or tenant), stored encrypted ("wrapped") by the application AEAD keyset,
+ * created on first use, cached for a while, rotatable and deletable. Shared by {@link SubjectCipher} and
+ * {@link TenantCipher}.
  */
 final class Keyring {
-    private record Cached(Aead aead, Instant expiresAt) {
+    private record Cached(Aead aead, int primaryKeyId, Instant expiresAt) {
     }
 
+    private static final Pattern ENCRYPTED_KEYSET = Pattern.compile("\"encryptedKeyset\"\\s*:\\s*\"([^\"]+)\"");
+
     private final Aead keyEncryptionKey;
+    private final int keyEncryptionPrimaryId;
     private final SubjectKeyStore store;
     private final String domain;
     private final Duration cacheTtl;
@@ -33,6 +41,7 @@ final class Keyring {
     Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
             Function<String, CriptaException> missing) {
         this.keyEncryptionKey = Primitives.get(keys, Purpose.AEAD, Aead.class);
+        this.keyEncryptionPrimaryId = keys.keyset(Purpose.AEAD).getPrimary().getId();
         this.store = store;
         this.domain = domain;
         this.cacheTtl = cacheTtl;
@@ -42,10 +51,23 @@ final class Keyring {
 
     /** The owner's Aead; creates the key if {@code create}, else throws the "missing" exception. */
     Aead aead(String owner, boolean create) throws GeneralSecurityException {
+        return load(owner, create).aead();
+    }
+
+    /** True if the ciphertext (Tink-prefixed, at {@code offset}) uses the owner's primary key. */
+    boolean usesPrimaryKey(String owner, byte[] ciphertext, int offset) {
+        try {
+            return Primitives.tinkKeyId(ciphertext, offset) == load(requireOwner(owner), false).primaryKeyId();
+        } catch (GeneralSecurityException e) {
+            throw new CriptaException("Could not read the key of " + domain + " " + owner, e);
+        }
+    }
+
+    private Cached load(String owner, boolean create) throws GeneralSecurityException {
         Instant now = clock.instant();
         Cached cached = cache.get(owner);
         if (cached != null && now.isBefore(cached.expiresAt())) {
-            return cached.aead();
+            return cached;
         }
         String json = store.load(owner).orElse(null);
         if (json == null) {
@@ -53,16 +75,98 @@ final class Keyring {
                 throw missing.apply(owner);
             }
             KeysetHandle fresh = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM);
-            String encrypted = TinkJsonProtoKeysetFormat.serializeEncryptedKeyset(fresh, keyEncryptionKey,
-                    keysetAssociatedData(owner));
-            json = store.saveIfAbsent(owner, encrypted) ? encrypted
+            String wrapped = wrap(owner, fresh);
+            json = store.saveIfAbsent(owner, wrapped) ? wrapped
                     : store.load(owner).orElseThrow(() -> missing.apply(owner));
         }
-        KeysetHandle handle = TinkJsonProtoKeysetFormat.parseEncryptedKeyset(json, keyEncryptionKey,
-                keysetAssociatedData(owner));
-        Aead aead = handle.getPrimitive(RegistryConfiguration.get(), Aead.class);
-        cache.put(owner, new Cached(aead, now.plus(cacheTtl)));
-        return aead;
+        KeysetHandle handle = unwrap(owner, json);
+        Cached fresh = new Cached(handle.getPrimitive(RegistryConfiguration.get(), Aead.class),
+                handle.getPrimary().getId(), now.plus(cacheTtl));
+        cache.put(owner, fresh);
+        return fresh;
+    }
+
+    /**
+     * Adds a new primary key to the owner's keyset. Old values still decrypt; new ones use the new key. Other nodes
+     * pick it up when their cache expires.
+     */
+    void rotate(String owner) {
+        requireOwner(owner);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            String json = store.load(owner).orElseThrow(() -> missing.apply(owner));
+            try {
+                KeysetHandle rotated = Keysets.rotate(unwrap(owner, json), Purpose.AEAD);
+                if (store.replace(owner, json, wrap(owner, rotated))) {
+                    cache.remove(owner);
+                    return;
+                }
+            } catch (GeneralSecurityException e) {
+                throw new CriptaException("Could not rotate the key of " + domain + " " + owner, e);
+            }
+        }
+        throw new CriptaException("The key of " + domain + " " + owner + " kept changing; try again");
+    }
+
+    /**
+     * Re-wraps every owner key not wrapped with the current application AEAD key, so the old application key can be
+     * removed from the keyset afterwards. Owner keys themselves do not change, so no data is re-encrypted.
+     */
+    long rewrapAll(int batchSize) {
+        long rewrapped = 0;
+        String after = null;
+        while (true) {
+            List<String> ids = store.ids(after, batchSize);
+            for (String owner : ids) {
+                String json = store.load(owner).orElse(null);
+                if (json == null || wrappedWithPrimary(json)) {
+                    continue;
+                }
+                try {
+                    if (store.replace(owner, json, wrap(owner, unwrap(owner, json)))) {
+                        rewrapped++;
+                    }
+                } catch (GeneralSecurityException e) {
+                    throw new CriptaException("Could not re-wrap the key of " + domain + " " + owner, e);
+                }
+            }
+            if (ids.size() < batchSize) {
+                return rewrapped;
+            }
+            after = ids.getLast();
+        }
+    }
+
+    KeyWrapStatus wrapStatus(int batchSize) {
+        long keys = 0;
+        long primary = 0;
+        String after = null;
+        while (true) {
+            List<String> ids = store.ids(after, batchSize);
+            for (String owner : ids) {
+                String json = store.load(owner).orElse(null);
+                if (json != null) {
+                    keys++;
+                    primary += wrappedWithPrimary(json) ? 1 : 0;
+                }
+            }
+            if (ids.size() < batchSize) {
+                return new KeyWrapStatus(keys, primary, keys - primary);
+            }
+            after = ids.getLast();
+        }
+    }
+
+    private boolean wrappedWithPrimary(String json) {
+        Matcher m = ENCRYPTED_KEYSET.matcher(json);
+        return m.find() && Primitives.tinkKeyId(Base64.getDecoder().decode(m.group(1)), 0) == keyEncryptionPrimaryId;
+    }
+
+    private String wrap(String owner, KeysetHandle handle) throws GeneralSecurityException {
+        return TinkJsonProtoKeysetFormat.serializeEncryptedKeyset(handle, keyEncryptionKey, keysetAssociatedData(owner));
+    }
+
+    private KeysetHandle unwrap(String owner, String json) throws GeneralSecurityException {
+        return TinkJsonProtoKeysetFormat.parseEncryptedKeyset(json, keyEncryptionKey, keysetAssociatedData(owner));
     }
 
     boolean delete(String owner) {

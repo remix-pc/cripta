@@ -98,7 +98,7 @@ public final class BlindIndexes {
         return List.copyOf(result);
     }
 
-    private static Field findField(Class<?> type, String name) {
+    static Field findField(Class<?> type, String name) {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             try {
                 return c.getDeclaredField(name);

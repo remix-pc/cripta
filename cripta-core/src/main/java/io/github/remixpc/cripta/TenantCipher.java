@@ -86,6 +86,33 @@ public final class TenantCipher {
         });
     }
 
+    /**
+     * Gives the tenant a new primary key. Existing values still decrypt; re-encrypt them with
+     * {@link ColumnMigrator#reencryptTenantValues} to stop depending on the old key.
+     */
+    public void rotate(String tenantId) {
+        keyring.rotate(tenantId);
+    }
+
+    /** True if the value was encrypted with the tenant's current primary key. */
+    public boolean usesPrimaryKey(String tenantId, String stored) {
+        return isTenantValue(stored)
+                && keyring.usesPrimaryKey(tenantId, B64D.decode(stored.substring(TEXT_PREFIX.length())), 0);
+    }
+
+    public boolean usesPrimaryKey(String tenantId, byte[] stored) {
+        return isTenantValue(stored) && keyring.usesPrimaryKey(tenantId, stored, 1);
+    }
+
+    /** Re-wraps tenant keys with the current application AEAD key; returns how many changed. */
+    public long rewrapKeys() {
+        return keyring.rewrapAll(500);
+    }
+
+    public KeyWrapStatus keyWrapStatus() {
+        return keyring.wrapStatus(500);
+    }
+
     /** Deletes the tenant's key: all its values become unreadable. Irreversible. */
     public boolean forget(String tenantId) {
         return keyring.delete(tenantId);

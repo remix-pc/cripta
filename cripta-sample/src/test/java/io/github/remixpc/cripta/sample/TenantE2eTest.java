@@ -116,6 +116,31 @@ class TenantE2eTest {
     }
 
     @Test
+    void rotatingOneTenantsKeyReencryptsOnlyItsRows() throws Exception {
+        Long acme = fatura("acme-rot").getId();
+        Long globex = fatura("globex-rot").getId();
+        String acmeBefore = raw("observacao", acme);
+        String globexBefore = raw("observacao", globex);
+
+        assertThat(criptaEndpoint.rotateTenant("acme-rot").get("started")).isEqualTo(true);
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!java.util.Set.of("done", "failed").contains(rotation.job().state())) {
+            assertThat(System.currentTimeMillis()).isLessThan(deadline);
+            Thread.sleep(50);
+        }
+
+        assertThat(rotation.job().state()).isEqualTo("done");
+        assertThat(raw("observacao", acme)).isNotEqualTo(acmeBefore);
+        assertThat(tenantCipher.usesPrimaryKey("acme-rot", raw("observacao", acme))).isTrue();
+        assertThat(tenantCipher.usesPrimaryKey("acme-rot", raw("cobranca", acme))).isTrue();
+        assertThat(raw("observacao", globex)).isEqualTo(globexBefore);
+        currentTenant = "acme-rot";
+        assertThat(faturas.findById(acme).orElseThrow().getObservacao()).isEqualTo("pagar até dia 10");
+    }
+
+    @Autowired io.github.remixpc.cripta.spring.rotation.RotationService rotation;
+
+    @Test
     @SuppressWarnings("unchecked")
     void rotationStatusCountsTenantValuesApart() {
         fatura("acme");
@@ -126,5 +151,6 @@ class TenantE2eTest {
         assertThat(((Number) obs.get("ownKeys")).longValue()).isPositive();
         assertThat(obs.get("onOlderKeys")).isEqualTo(0L);
         assertThat(obs.get("plaintext")).isEqualTo(0L);
+        assertThat(criptaEndpoint.status().get("ownerKeys").toString()).contains("tenantKeys", "onOlderKeys=0");
     }
 }

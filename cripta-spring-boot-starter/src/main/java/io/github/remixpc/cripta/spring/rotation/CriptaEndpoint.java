@@ -2,6 +2,7 @@ package io.github.remixpc.cripta.spring.rotation;
 
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
+import org.springframework.boot.actuate.endpoint.annotation.Selector;
 import org.springframework.boot.actuate.endpoint.annotation.WriteOperation;
 
 import java.util.LinkedHashMap;
@@ -25,6 +26,7 @@ public class CriptaEndpoint {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("keysets", rotation.keysets());
         result.put("columns", rotation.columnStatus());
+        result.put("ownerKeys", rotation.ownerKeyStatus());
         result.put("job", rotation.job());
         return result;
     }
@@ -32,6 +34,13 @@ public class CriptaEndpoint {
     @WriteOperation
     public Map<String, Object> reencrypt() {
         boolean started = rotation.startReencrypt();
+        return Map.of("started", started, "job", rotation.job());
+    }
+
+    /** {@code POST /actuator/cripta/{tenant}}: new key for the tenant, then re-encrypts its rows in the background. */
+    @WriteOperation
+    public Map<String, Object> rotateTenant(@Selector String tenant) {
+        boolean started = rotation.startTenantRotation(tenant);
         return Map.of("started", started, "job", rotation.job());
     }
 }

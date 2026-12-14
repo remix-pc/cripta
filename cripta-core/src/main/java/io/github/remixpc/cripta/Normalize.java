@@ -12,7 +12,9 @@ public enum Normalize {
     /** Trims spaces, lower-cases and applies Unicode NFC. Good for e-mails and names. */
     LOWER_TRIM,
     /** Keeps digits only. Good for CPF, CNPJ and phone numbers typed with or without punctuation. */
-    DIGITS_ONLY;
+    DIGITS_ONLY,
+    /** Trims, lower-cases, removes accents and collapses spaces: "  José  DA Silva" becomes "jose da silva". For search. */
+    FOLD;
 
     public String apply(String value) {
         if (value == null) {
@@ -23,6 +25,8 @@ public enum Normalize {
             case TRIM -> value.strip();
             case LOWER_TRIM -> Normalizer.normalize(value.strip(), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
             case DIGITS_ONLY -> value.replaceAll("\\D", "");
+            case FOLD -> Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
+                    .toLowerCase(Locale.ROOT).strip().replaceAll("\\s+", " ");
         };
     }
 }

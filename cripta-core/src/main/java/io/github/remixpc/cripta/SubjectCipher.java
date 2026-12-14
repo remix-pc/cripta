@@ -92,6 +92,15 @@ public final class SubjectCipher {
         }
     }
 
+    /** Re-wraps subject keys with the current application AEAD key; returns how many changed. */
+    public long rewrapKeys() {
+        return keyring.rewrapAll(500);
+    }
+
+    public KeyWrapStatus keyWrapStatus() {
+        return keyring.wrapStatus(500);
+    }
+
     /** Deletes the subject's key. Irreversible. Returns false if the subject had no key. */
     public boolean forget(String subjectId) {
         return keyring.delete(subjectId);

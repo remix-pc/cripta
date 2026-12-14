@@ -3,6 +3,8 @@ package io.github.remixpc.cripta.spring.rotation;
 import io.github.remixpc.cripta.ColumnMigrator;
 import io.github.remixpc.cripta.KeyProvider;
 import io.github.remixpc.cripta.Purpose;
+import io.github.remixpc.cripta.SubjectCipher;
+import io.github.remixpc.cripta.TenantCipher;
 import io.github.remixpc.cripta.hibernate.CriptaRegistry;
 import io.github.remixpc.cripta.hibernate.Encrypted;
 import io.github.remixpc.cripta.hibernate.EncryptedColumn;
@@ -43,6 +45,8 @@ public class RotationService {
     private final CriptaProperties.RotationSettings settings;
     private final Clock clock;
     private final Map<String, CachedStatus> statusCache = new ConcurrentHashMap<>();
+    private TenantCipher tenants;
+    private SubjectCipher subjects;
     private final AtomicReference<JobState> job = new AtomicReference<>(new JobState("idle", null, null, Map.of()));
 
     public RotationService(ColumnMigrator migrator, KeyProvider keys, CriptaProperties.RotationSettings settings,
@@ -51,6 +55,29 @@ public class RotationService {
         this.keys = keys;
         this.settings = settings;
         this.clock = clock;
+    }
+
+    /** Tenant and subject keys to re-wrap after an AEAD rotation, and tenant keys to rotate. Both optional. */
+    public RotationService ownerKeys(TenantCipher tenants, SubjectCipher subjects) {
+        this.tenants = tenants;
+        this.subjects = subjects;
+        return this;
+    }
+
+    /** Tenant and subject keys wrapped with the current application AEAD key, and with older ones. */
+    public Map<String, Object> ownerKeyStatus() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            if (tenants != null) {
+                result.put("tenantKeys", tenants.keyWrapStatus());
+            }
+            if (subjects != null) {
+                result.put("subjectKeys", subjects.keyWrapStatus());
+            }
+        } catch (RuntimeException e) {
+            result.put("error", e.getMessage());
+        }
+        return result;
     }
 
     /** Columns this service can handle: deterministic ones need the DAEAD keyset. */
@@ -106,31 +133,61 @@ public class RotationService {
         return job.get();
     }
 
-    /** Starts re-encrypting every column in a background thread. Returns false if a job is already running. */
+    /**
+     * Starts re-encrypting every column in a background thread, then re-wraps tenant and subject keys with the
+     * current AEAD key. Returns false if a job is already running.
+     */
     public boolean startReencrypt() {
+        return start(columns(), (column, listener) ->
+                migrator.reencrypt(column.reencryptSpec(settings.isFromPlaintext()), listener), true);
+    }
+
+    /**
+     * Gives the tenant a new key now, then re-encrypts that tenant's rows in the background, in every column whose
+     * entity has a tenant column ({@code @TenantId} or {@code @TenantColumn}). Returns false if a job is running.
+     */
+    public boolean startTenantRotation(String tenant) {
+        if (tenants == null) {
+            throw new IllegalStateException("Tenant keys are not enabled (cripta.tenants.enabled)");
+        }
+        if ("running".equals(job.get().state())) {
+            return false;
+        }
+        tenants.rotate(tenant);
+        List<EncryptedColumn> withTenant = columns().stream()
+                .filter(c -> c.tenantColumn() != null && c.mode() != Encrypted.Mode.DETERMINISTIC).toList();
+        return start(withTenant, (column, listener) -> migrator.reencryptTenantValues(column.reencryptSpec(false),
+                column.tenantColumn(), tenant, tenants, listener), false);
+    }
+
+    @FunctionalInterface
+    private interface ColumnWork {
+        ColumnMigrator.Result run(EncryptedColumn column, ColumnMigrator.BatchListener listener) throws Exception;
+    }
+
+    private boolean start(List<EncryptedColumn> columns, ColumnWork work, boolean rewrap) {
         JobState current = job.get();
         if ("running".equals(current.state())) {
             return false;
         }
         Map<String, ColumnProgress> progress = new ConcurrentHashMap<>();
-        List<EncryptedColumn> columns = columns();
         columns.forEach(c -> progress.put(c.table() + "." + c.column(), new ColumnProgress("pending", 0, 0, 0, null)));
         JobState running = new JobState("running", clock.instant(), null, progress);
         if (!job.compareAndSet(current, running)) {
             return false;
         }
-        Thread.ofVirtual().name("cripta-reencrypt").start(() -> run(columns, progress, running));
+        Thread.ofVirtual().name("cripta-reencrypt").start(() -> run(columns, work, rewrap, progress, running));
         return true;
     }
 
-    private void run(List<EncryptedColumn> columns, Map<String, ColumnProgress> progress, JobState running) {
+    private void run(List<EncryptedColumn> columns, ColumnWork work, boolean rewrap, Map<String, ColumnProgress> progress,
+                     JobState running) {
         boolean failed = false;
         for (EncryptedColumn column : columns) {
             String key = column.table() + "." + column.column();
             progress.put(key, new ColumnProgress("running", 0, 0, 0, null));
             try {
-                ColumnMigrator.Result result = migrator.reencrypt(column.reencryptSpec(settings.isFromPlaintext()),
-                        soFar -> {
+                ColumnMigrator.Result result = work.run(column, soFar -> {
                             progress.put(key, new ColumnProgress("running", soFar.scanned(), soFar.updated(),
                                     soFar.skipped(), null));
                             Thread.sleep(settings.getPause());
@@ -145,6 +202,27 @@ public class RotationService {
             }
             statusCache.remove(key);
         }
+        if (rewrap && !failed) {
+            failed = !rewrapOwnerKeys(progress);
+        }
         job.set(new JobState(failed ? "failed" : "done", running.startedAt(), clock.instant(), Map.copyOf(progress)));
+    }
+
+    private boolean rewrapOwnerKeys(Map<String, ColumnProgress> progress) {
+        try {
+            if (tenants != null) {
+                long n = tenants.rewrapKeys();
+                progress.put("tenant keys", new ColumnProgress("done", n, n, 0, null));
+            }
+            if (subjects != null) {
+                long n = subjects.rewrapKeys();
+                progress.put("subject keys", new ColumnProgress("done", n, n, 0, null));
+            }
+            return true;
+        } catch (RuntimeException e) {
+            progress.put("owner keys", new ColumnProgress("failed", 0, 0, 0, e.getMessage()));
+            log.warn("cripta: re-wrapping tenant/subject keys failed: {}", e.getMessage());
+            return false;
+        }
     }
 }

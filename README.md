@@ -30,6 +30,8 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | Field encryption | `@Encrypted`, `FieldCipher` | AES-256-GCM, value bound to `Entity.field` |
 | Exact-match search | `@Encrypted(mode = DETERMINISTIC)`, `DeterministicCipher` | AES-256-SIV |
 | Normalized search | `@BlindIndex`, `BlindIndexer` | HMAC-SHA256, one domain per index |
+| Prefix and word search | `@SearchIndex` | HMAC tokens per prefix or word; `findByNomeContaining`, `StartingWith` |
+| Access audit | `cripta.audit.enabled`, `CriptaAudit` | who read or wrote which encrypted fields of which row; never values |
 | Passwords | `PasswordHasher` | Argon2id (OWASP params), optional pepper, `needsRehash` |
 | Files and streams | `StreamCipher` | AES-256-GCM-HKDF, 4 KB segments, flat memory |
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
@@ -48,7 +50,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 <dependency>
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.7.0-SNAPSHOT</version>
+  <version>0.8.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -78,7 +80,21 @@ The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password
 
 ## Searching encrypted fields with Spring Data
 
-A derived query on a property with a `@BlindIndex`, like `findByEmail`, `existsByEmail`, `countByEmailAndNome` or `findByEmailIn(list, sort)`, runs on the index column. The argument is normalized the same way. Only equality, `In`, `IsNull` and their negations work on these properties, because the index can't answer `Containing`, `StartingWith` or ranges. Any other shape stops the app at startup with a hint to use `@Query` with `BlindIndexes.of(...)`. Deterministic `@Encrypted` fields need nothing: `findByCartaoSus(x)` already works. To turn this off, set `cripta.repositories.blind-index-queries=false`.
+A derived query on a property with a `@BlindIndex`, like `findByEmail`, `existsByEmail`, `countByEmailAndNome` or `findByEmailIn(list, sort)`, runs on the index column. The argument is normalized the same way. Only equality, `In`, `IsNull` and their negations work on these properties, because the index can't answer `Containing`, `StartingWith` or ranges. Any other shape stops the app at startup with a hint to use `@Query` with `BlindIndexes.of(...)`. Deterministic `@Encrypted` fields need nothing: `findByCartaoSus(x)` already works.
+
+`Containing` and `StartingWith` work on properties with a `@SearchIndex`:
+
+```java
+@Encrypted private String endereco;
+@SearchIndex(of = "endereco") @Column(length = 2048) private String enderecoSearch;   // WORD_PREFIXES
+
+List<Cliente> findByEnderecoContaining(String words);   // "gard olin" finds "Rua das Gardênias, Olinda"
+```
+
+- **How it works:** the index stores keyed hashes (HMAC) of the prefixes, 3 to 8 characters, of each word (`WORD_PREFIXES`), of whole words (`WORDS`) or of the whole value (`PREFIX`, for `StartingWith`). Case, accents and extra spaces are ignored.
+- **False positives:** queries longer than 8 characters are cut, so rows that merely share those 8 characters also come back from the database. cripta decrypts the rows and drops them before returning, which is also why counts, `exists` and `Top` are computed after loading. Searches can't be combined with `Or`.
+- **What it reveals:** more than a blind index. Rows that share a word or a prefix share a token, and the number of tokens hints at the length of the value. Use it on names and addresses, not on secrets, and never on fields with few distinct values.
+- **Writing queries by hand:** use `SearchIndexes.likePatterns(...)` to build the `like` conditions and `SearchIndexes.matches(...)` to filter the results. To turn this off, set `cripta.repositories.blind-index-queries=false`.
 
 ## Encrypted JSON
 
@@ -131,9 +147,14 @@ With `cripta.tenants.enabled=true`, every randomized `@Encrypted` value is encry
 - **What it stops:** a query that forgets `where tenant = ?` gets decryption errors instead of another customer's data, and one leaked tenant key exposes only that tenant.
 - **Erasing a tenant:** `TenantCipher.forget("acme")` makes all of that tenant's data unreadable at once.
 - **Shared across tenants:** deterministic fields and blind indexes still use the application keys, so they can be searched. The second-level cache also uses the application key, because it has no tenant.
-- **Rotation:** the rotation job leaves tenant values alone; `/actuator/cripta` counts them as `ownKeys`. Rotating the AEAD keyset doesn't re-wrap the tenant keys, so keep old AEAD keys in the keyset. Tink does that by default.
+- **Rotating one tenant's key:** `POST /actuator/cripta/{tenant}` gives the tenant a new key, then re-encrypts that tenant's rows in the background. It covers every entity with `@TenantId` or a `@TenantColumn` field. Old values keep decrypting meanwhile.
+- **Rotating the application AEAD key:** the background job (`POST /actuator/cripta`) also re-wraps tenant and subject keys with the new AEAD key. Once `ownerKeys` shows `onOlderKeys=0`, the old AEAD key can be removed. The job leaves tenant values in columns alone; the endpoint counts them as `ownKeys`.
 
 Complex types (records, objects, `List`, `Map`) work with or without tenant keys. They are written as JSON with Spring Boot's `JsonMapper` (or Jackson 2) and then encrypted. Dirty checking compares the JSON, so changing a list in place is saved. Deterministic mode supports simple types only.
+
+## Access audit
+
+With `cripta.audit.enabled=true`, cripta sends an event whenever an entity with `@Encrypted` fields is loaded, inserted, deleted, or updated in an encrypted field. Each event holds the action, entity, id, encrypted fields, tenant and principal, never values. The principal comes from Spring Security when it is present, or from `CriptaAudit.setPrincipal(...)`. Events go to a `CriptaAudit.Sink` bean, or else to the `cripta.audit` logger at INFO, so they can be routed to their own appender. A list of 10,000 rows produces 10,000 events, so aggregate in the sink if that is too much. Calls to `FieldCipher` outside Hibernate are not audited.
 
 ## Forgetting a person
 
@@ -147,6 +168,26 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 - **Text columns grow.** Plan for about `4/3 × (bytes + 33) + 9` characters; the default column length is 1024.
 - **Protects against** leaked dumps and backups, SQL injection reads and curious DBAs.
 - **Doesn't protect against** a compromised application server, because the keys live in its memory. Without `@RowTag`, it also doesn't stop values being swapped between rows of the same column.
+
+## Performance
+
+Measured with JMH (`cripta-benchmarks`) on one thread, Java 21, a desktop CPU, for a 24-character value:
+
+| Operation | Time |
+|---|---|
+| `FieldCipher` encrypt / decrypt | 0.79 µs / 0.47 µs |
+| `DeterministicCipher` encrypt | 0.64 µs |
+| Blind index | 0.37 µs |
+| Search tokens, 4 words (`WORD_PREFIXES`) | 6.1 µs |
+| Tenant decrypt, key cached | 0.49 µs |
+| Load 1,000 rows with 3 text columns: plain / `@Encrypted` (H2 in memory) | 0.34 ms / 2.6 ms |
+
+cripta adds about 0.7 µs per encrypted value read, most of it AES-GCM itself. Against a real database the network usually costs more than that. Search tokens are paid only on writes. To run them:
+
+```sh
+./mvnw -pl cripta-benchmarks -am package -DskipTests
+java -cp "cripta-benchmarks/target/classes;<dependency classpath>" io.github.remixpc.cripta.bench.RunBenchmarks
+```
 
 ## License
 

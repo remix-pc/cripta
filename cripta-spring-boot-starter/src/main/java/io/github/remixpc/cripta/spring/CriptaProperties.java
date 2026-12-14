@@ -77,6 +77,25 @@ public class CriptaProperties {
         this.kmsUri = kmsUri;
     }
 
+    private final AuditSettings audit = new AuditSettings();
+
+    public AuditSettings getAudit() {
+        return audit;
+    }
+
+    /** Access audit of encrypted fields (CriptaAudit). */
+    public static class AuditSettings {
+        /** Send an event for every load, insert, update and delete of an entity with encrypted fields. */
+        private boolean enabled;
+        /** Logger used when no CriptaAudit.Sink bean exists. */
+        private String logger = "cripta.audit";
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getLogger() { return logger; }
+        public void setLogger(String logger) { this.logger = logger; }
+    }
+
     private final TenantSettings tenants = new TenantSettings();
 
     public TenantSettings getTenants() {

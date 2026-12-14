@@ -2,6 +2,8 @@ package io.github.remixpc.cripta.spring.data;
 
 import io.github.remixpc.cripta.CriptaException;
 import io.github.remixpc.cripta.hibernate.BlindIndexes;
+import io.github.remixpc.cripta.hibernate.SearchIndexes;
+import io.github.remixpc.cripta.SearchKind;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -45,7 +47,12 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
             Part.Type.TRUE, Part.Type.FALSE, Part.Type.GREATER_THAN, Part.Type.GREATER_THAN_EQUAL,
             Part.Type.LESS_THAN, Part.Type.LESS_THAN_EQUAL, Part.Type.BEFORE, Part.Type.AFTER);
 
-    private record Plan(PartTree tree, Map<Part, String> blindParts, Class<?> resultKind, int sortParam) {
+    /** {@code searchParts}: part -> search index field, for StartingWith / Containing on encrypted fields. */
+    private record Plan(PartTree tree, Map<Part, String> blindParts, Map<Part, String> searchParts,
+                        Class<?> resultKind, int sortParam) {
+    }
+
+    private record Search(String property, String indexField, String query) {
     }
 
     private final Class<?> domainType;
@@ -87,11 +94,31 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
                 BlindIndexes.indexFieldFor(domainType, path.getSegment()).ifPresent(index -> blind.put(part, index));
             }
         }
-        if (blind.isEmpty()) {
+        Map<Part, String> search = new ConcurrentHashMap<>();
+        for (Part part : tree.getParts()) {
+            PropertyPath path = part.getProperty();
+            Optional<String> index = path.hasNext() ? Optional.empty() : switch (part.getType()) {
+                case STARTING_WITH -> SearchIndexes.indexFieldFor(domainType, path.getSegment(), SearchKind.PREFIX);
+                case CONTAINING -> SearchIndexes.indexFieldFor(domainType, path.getSegment(),
+                        SearchKind.WORD_PREFIXES, SearchKind.WORDS);
+                default -> Optional.empty();
+            };
+            index.ifPresent(i -> {
+                search.put(part, i);
+                blind.remove(part);
+            });
+        }
+        if (blind.isEmpty() && search.isEmpty()) {
             return Optional.empty();
         }
         String where = domainType.getSimpleName() + "Repository." + method.getName();
+        if (!search.isEmpty() && tree.stream().count() > 1) {
+            throw unsupported(where, "Or together with a search (StartingWith/Containing)");
+        }
         for (Part part : tree.getParts()) {
+            if (search.containsKey(part)) {
+                continue;
+            }
             Set<Part.Type> allowed = blind.containsKey(part) ? BLIND_TYPES : OTHER_TYPES;
             if (!allowed.contains(part.getType())) {
                 throw unsupported(where, "condition " + part.getType() + " on " + part.getProperty().toDotPath());
@@ -114,7 +141,7 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
             }
         }
         Class<?> kind = resultKind(method, tree, where);
-        return Optional.of(new Plan(tree, Map.copyOf(blind), kind, sortParam));
+        return Optional.of(new Plan(tree, Map.copyOf(blind), Map.copyOf(search), kind, sortParam));
     }
 
     private Class<?> resultKind(Method method, PartTree tree, String where) {
@@ -148,14 +175,31 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
         PartTree tree = plan.tree();
         boolean count = tree.isCountProjection();
         boolean exists = tree.isExistsProjection();
-        CriteriaQuery query = count ? cb.createQuery(Long.class) : cb.createQuery(domainType);
+        CriteriaQuery query = count && plan.searchParts().isEmpty() ? cb.createQuery(Long.class)
+                : cb.createQuery(domainType);
         Root root = query.from(domainType);
 
         int arg = 0;
+        List<Search> searches = new ArrayList<>();
         List<Predicate> ors = new ArrayList<>();
         for (PartTree.OrPart or : tree) {
             List<Predicate> ands = new ArrayList<>();
             for (Part part : or) {
+                String searchIndex = plan.searchParts().get(part);
+                if (searchIndex != null) {
+                    while (arg == plan.sortParam()) {
+                        arg++;
+                    }
+                    Object searched = args[arg++];
+                    if (!(searched instanceof String text)) {
+                        throw new CriptaException("Searches take a String argument");
+                    }
+                    searches.add(new Search(part.getProperty().getSegment(), searchIndex, text));
+                    for (String pattern : SearchIndexes.likePatterns(domainType, searchIndex, text)) {
+                        ands.add(cb.like(root.get(searchIndex), pattern));
+                    }
+                    continue;
+                }
                 String index = plan.blindParts().get(part);
                 Path path = index != null ? root.get(index) : path(root, part.getProperty());
                 Object value = null;
@@ -174,6 +218,9 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
         }
         query.where(cb.or(ors.toArray(Predicate[]::new)));
 
+        if (!searches.isEmpty()) {
+            return executeFiltered(plan, em, query, root, searches, args);
+        }
         if (count) {
             query.select(tree.isDistinct() ? cb.countDistinct(root) : cb.count(root));
             Long n = (Long) em.createQuery(query).getSingleResult();
@@ -208,6 +255,55 @@ final class BlindIndexQueryInterceptor implements MethodInterceptor {
             return kind == Optional.class ? Optional.ofNullable(single) : single;
         }
         return kind == Stream.class ? result.stream() : result;
+    }
+
+    /**
+     * Token searches can return false positives (cut queries, short tokens), so the rows are filtered after
+     * decrypting; counts, exists and limits are applied after the filter.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Object executeFiltered(Plan plan, EntityManager em, CriteriaQuery query, Root root, List<Search> searches,
+                                   Object[] args) {
+        PartTree tree = plan.tree();
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        Sort sort = tree.getSort();
+        if (plan.sortParam() >= 0 && args[plan.sortParam()] != null) {
+            sort = sort.and((Sort) args[plan.sortParam()]);
+        }
+        query.select(root).distinct(tree.isDistinct());
+        List orders = new ArrayList<>();
+        for (Sort.Order order : sort) {
+            Expression e = path(root, PropertyPath.from(order.getProperty(), domainType));
+            orders.add(order.isAscending() ? cb.asc(e) : cb.desc(e));
+        }
+        query.orderBy(orders);
+        List<Object> rows = new ArrayList<>();
+        for (Object row : em.createQuery(query).getResultList()) {
+            var fields = org.springframework.beans.PropertyAccessorFactory.forDirectFieldAccess(row);
+            if (searches.stream().allMatch(s -> SearchIndexes.matches(domainType, s.indexField(),
+                    (String) fields.getPropertyValue(s.property()), s.query()))) {
+                rows.add(row);
+            }
+        }
+        if (tree.isCountProjection()) {
+            Class<?> kind = plan.resultKind();
+            return kind == int.class || kind == Integer.class ? (Object) rows.size() : (Object) (long) rows.size();
+        }
+        if (tree.isExistsProjection()) {
+            return !rows.isEmpty();
+        }
+        if (tree.isLimiting() && rows.size() > tree.getMaxResults()) {
+            rows = rows.subList(0, tree.getMaxResults());
+        }
+        Class<?> kind = plan.resultKind();
+        if (kind == domainType || kind == Optional.class) {
+            if (rows.size() > 1) {
+                throw new IncorrectResultSizeDataAccessException(1, rows.size());
+            }
+            Object single = rows.isEmpty() ? null : rows.get(0);
+            return kind == Optional.class ? Optional.ofNullable(single) : single;
+        }
+        return kind == Stream.class ? rows.stream() : rows;
     }
 
     private Object toIndex(String indexField, Object value) {

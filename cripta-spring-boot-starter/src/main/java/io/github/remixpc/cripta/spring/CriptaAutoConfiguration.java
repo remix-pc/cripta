@@ -215,9 +215,11 @@ public class CriptaAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean
         public io.github.remixpc.cripta.spring.rotation.RotationService criptaRotationService(ColumnMigrator migrator,
-                KeyProvider keys, CriptaProperties properties) {
+                KeyProvider keys, CriptaProperties properties,
+                ObjectProvider<io.github.remixpc.cripta.TenantCipher> tenants, ObjectProvider<SubjectCipher> subjects) {
             return new io.github.remixpc.cripta.spring.rotation.RotationService(migrator, keys,
-                    properties.getRotation(), Clock.systemUTC());
+                    properties.getRotation(), Clock.systemUTC())
+                    .ownerKeys(tenants.getIfAvailable(), subjects.getIfAvailable());
         }
 
         /** Starts the background re-encryption when the app is ready, if cripta.rotation.reencrypt-on-startup=true. */
@@ -270,6 +272,29 @@ public class CriptaAutoConfiguration {
             CriptaRegistry.register(tenants.getIfAvailable());
             tenantResolver.ifAvailable(r -> io.github.remixpc.cripta.CriptaTenant.setResolver(r::currentTenant));
             return properties -> {
+            };
+        }
+    }
+
+    /**
+     * {@code cripta.audit.enabled=true}: events go to a {@code CriptaAudit.Sink} bean, or else to the
+     * {@code cripta.audit} logger. The principal comes from Spring Security when it is present.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnBooleanProperty("cripta.audit.enabled")
+    static class Audit {
+        @Bean
+        org.springframework.beans.factory.SmartInitializingSingleton criptaAudit(
+                ObjectProvider<io.github.remixpc.cripta.CriptaAudit.Sink> sink, CriptaProperties properties) {
+            return () -> {
+                org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(properties.getAudit().getLogger());
+                io.github.remixpc.cripta.CriptaAudit.setSink(sink.getIfAvailable(() -> e -> log.info(
+                        "action={} entity={} id={} fields={} tenant={} principal={}", e.action(), e.entity(), e.id(),
+                        e.fields(), e.tenant(), e.principal())));
+                if (org.springframework.util.ClassUtils.isPresent(
+                        "org.springframework.security.core.context.SecurityContextHolder", null)) {
+                    io.github.remixpc.cripta.CriptaAudit.setPrincipal(SecurityPrincipal::current);
+                }
             };
         }
     }

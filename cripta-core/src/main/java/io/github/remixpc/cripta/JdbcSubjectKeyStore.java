@@ -82,6 +82,41 @@ public final class JdbcSubjectKeyStore implements SubjectKeyStore {
     }
 
     @Override
+    public boolean replace(String subjectId, String expected, String replacement) {
+        try (Connection c = connections.get();
+             PreparedStatement ps = c.prepareStatement(
+                     "update " + table + " set keyset = ? where subject_id = ? and keyset = ?")) {
+            ps.setString(1, replacement);
+            ps.setString(2, subjectId);
+            ps.setString(3, expected);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new CriptaException("Could not replace key", e);
+        }
+    }
+
+    @Override
+    public java.util.List<String> ids(String after, int limit) {
+        String sql = "select subject_id from " + table + (after == null ? "" : " where subject_id > ?")
+                + " order by subject_id";
+        try (Connection c = connections.get(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setMaxRows(limit);
+            if (after != null) {
+                ps.setString(1, after);
+            }
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getString(1));
+                }
+            }
+            return ids;
+        } catch (SQLException e) {
+            throw new CriptaException("Could not list keys", e);
+        }
+    }
+
+    @Override
     public boolean delete(String subjectId) {
         try (Connection c = connections.get();
              PreparedStatement ps = c.prepareStatement("delete from " + table + " where subject_id = ?")) {

@@ -3,7 +3,8 @@ package io.github.remixpc.cripta.sample;
 import io.github.remixpc.cripta.Masker;
 import io.github.remixpc.cripta.Normalize;
 import io.github.remixpc.cripta.hibernate.BlindIndex;
-import io.github.remixpc.cripta.hibernate.BlindIndexListener;
+import io.github.remixpc.cripta.hibernate.CriptaListener;
+import io.github.remixpc.cripta.hibernate.SearchIndex;
 import io.github.remixpc.cripta.hibernate.Encrypted;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,7 +21,7 @@ import java.time.LocalDate;
  */
 @Entity
 @DynamicUpdate
-@EntityListeners(BlindIndexListener.class)
+@EntityListeners(CriptaListener.class)
 public class Cliente {
     @Id
     @GeneratedValue
@@ -56,6 +57,15 @@ public class Cliente {
     @Encrypted
     private LocalDate nascimento;
 
+    @Encrypted
+    @Column(length = 1024)
+    private String endereco;
+
+    /** Lets findByEnderecoContaining("flores recife") search the encrypted address by word prefix. */
+    @SearchIndex(of = "endereco")
+    @Column(length = 2048)
+    private String enderecoSearch;
+
     /** Argon2id hash, never encrypted. */
     private String senhaHash;
 
@@ -81,6 +91,8 @@ public class Cliente {
     public void setCartaoSus(String cartaoSus) { this.cartaoSus = cartaoSus; }
     public LocalDate getNascimento() { return nascimento; }
     public void setNascimento(LocalDate nascimento) { this.nascimento = nascimento; }
+    public String getEndereco() { return endereco; }
+    public void setEndereco(String endereco) { this.endereco = endereco; }
     public String getSenhaHash() { return senhaHash; }
     public void setSenhaHash(String senhaHash) { this.senhaHash = senhaHash; }
 

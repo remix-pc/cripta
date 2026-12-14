@@ -20,4 +20,11 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
     List<Cliente> findByEmailOrNomeOrderByNomeAsc(String email, String nome);
 
     Optional<Cliente> findByCartaoSus(String cartaoSus);
+
+    /** endereco is encrypted; cripta searches enderecoSearch and filters false positives after decrypting. */
+    List<Cliente> findByEnderecoContaining(String words);
+
+    long countByEnderecoContaining(String words);
+
+    List<Cliente> findByEnderecoContainingAndNome(String words, String nome);
 }
