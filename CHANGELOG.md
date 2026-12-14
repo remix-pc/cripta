@@ -2,7 +2,7 @@
 
 From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
 
-## Unreleased (1.2.0)
+## 1.2.0 — 2026-12-14
 
 - **Reindex job:** after rotating the MAC keyset, `POST /actuator/cripta` with `{"job":"reindex"}` recomputes every `@BlindIndex` and `@SearchIndex` column in the background, tenant keys included. `GET /actuator/cripta` lists them under `indexes`. `ColumnMigrator.reindex` and `reindexSearch` take a progress listener.
 - **Quarkus:** tenant keys (`cripta.tenants.*`), per-person keys (`cripta.subjects.*`) and the rotation jobs (`CriptaRotation`, `cripta.rotation.*`), as in Spring Boot. Native images are built and tested in CI. Tested on Quarkus 3.40 and 4.0.
