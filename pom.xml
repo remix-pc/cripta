@@ -4,9 +4,9 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>io.github.remixpc.cripta</groupId>
+  <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>0.6.0-SNAPSHOT</version>
+  <version>0.7.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
@@ -17,6 +17,17 @@
       <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
     </license>
   </licenses>
+  <developers>
+    <developer>
+      <id>remix-pc</id>
+      <url>https://github.com/remix-pc</url>
+    </developer>
+  </developers>
+  <scm>
+    <url>https://github.com/remix-pc/cripta</url>
+    <connection>scm:git:https://github.com/remix-pc/cripta.git</connection>
+    <developerConnection>scm:git:git@github.com:remix-pc/cripta.git</developerConnection>
+  </scm>
 
   <modules>
     <module>cripta-core</module>
@@ -49,27 +60,27 @@
   <dependencyManagement>
     <dependencies>
       <dependency>
-        <groupId>io.github.remixpc.cripta</groupId>
+        <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-core</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cripta</groupId>
+        <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-hibernate</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cripta</groupId>
+        <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-jackson</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cripta</groupId>
+        <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-jackson2</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>io.github.remixpc.cripta</groupId>
+        <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-spring-boot-starter</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -112,4 +123,66 @@
       </plugins>
     </pluginManagement>
   </build>
+  <!--
+    Maven Central: ./mvnw -P release deploy (needs a Central Portal token in ~/.m2/settings.xml as server
+    "central" and a GPG key). cripta-sample is never published.
+  -->
+  <profiles>
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.4.0</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals><goal>jar-no-fork</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <configuration>
+              <doclint>none</doclint>
+            </configuration>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals><goal>jar</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals><goal>sign</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <excludeArtifacts>
+                <artifact>cripta-sample</artifact>
+              </excludeArtifacts>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

@@ -16,6 +16,8 @@ public final class CriptaRegistry {
     private static volatile DeterministicCipher deterministicCipher;
     private static volatile BlindIndexer blindIndexer;
     private static volatile RowTagger rowTagger;
+    private static volatile io.github.remixpc.cripta.TenantCipher tenantCipher;
+    private static volatile JsonSupport json;
     private static final java.util.Set<EncryptedColumn> COLUMNS = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     private CriptaRegistry() {
@@ -35,6 +37,30 @@ public final class CriptaRegistry {
 
     public static void register(RowTagger tagger) {
         rowTagger = tagger;
+    }
+
+    /** With a TenantCipher, randomized {@code @Encrypted} values use the current tenant's key. */
+    public static void register(io.github.remixpc.cripta.TenantCipher cipher) {
+        tenantCipher = cipher;
+    }
+
+    /** JSON mapper for complex {@code @Encrypted} types: a Jackson 3 JsonMapper or a Jackson 2 ObjectMapper. */
+    public static void registerJsonMapper(Object mapper) {
+        json = JsonSupport.of(mapper);
+    }
+
+    /** Null unless tenant keys are on. */
+    static io.github.remixpc.cripta.TenantCipher tenantCipher() {
+        return tenantCipher;
+    }
+
+    static JsonSupport json() {
+        JsonSupport current = json;
+        if (current == null) {
+            current = JsonSupport.detect();
+            json = current;
+        }
+        return current;
     }
 
     static FieldCipher fieldCipher() {

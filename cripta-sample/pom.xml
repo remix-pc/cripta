@@ -4,11 +4,12 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>io.github.remixpc.cripta</groupId>
+    <groupId>io.github.remix-pc</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>0.7.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-sample</artifactId>
+  <name>cripta-sample</name>
   <description>Spring Boot + Postgres sample used by the end-to-end tests.</description>
 
   <properties>
@@ -17,11 +18,11 @@
 
   <dependencies>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-spring-boot-starter</artifactId>
     </dependency>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-jackson</artifactId>
     </dependency>
     <dependency>
@@ -62,4 +63,16 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <!-- One JVM per test class: the tenant e2e test runs a differently configured app. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <reuseForks>false</reuseForks>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

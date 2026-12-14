@@ -120,6 +120,24 @@ class ColumnMigratorTest {
     }
 
     @Test
+    void tenantValuesAreCountedApartAndNeverReencrypted() throws Exception {
+        var store = new JdbcSubjectKeyStore(connections(), "cripta_tenant_key");
+        store.createTableIfMissing();
+        String tenantValue = new TenantCipher(v1, store).encrypt("acme", "x", "Cliente.cpf");
+        insert(1, tenantValue, null, null, null);
+        insert(2, new FieldCipher(v1).encrypt("y", "Cliente.cpf"), null, null, null);
+        ColumnMigrator migrator = migrator(rotated(v1), 100);
+        var spec = new ColumnMigrator.ReencryptSpec("cliente", "id", "cpf", "Cliente.cpf",
+                ColumnMigrator.Mode.RANDOMIZED, false, true);
+
+        assertThat(migrator.status(spec)).isEqualTo(new ColumnMigrator.KeyStatus(2, 0, 1, 0, 1));
+        migrator.reencrypt(spec);
+
+        assertThat(column("cpf", 1)).isEqualTo(tenantValue);
+        assertThat(migrator.status(spec)).isEqualTo(new ColumnMigrator.KeyStatus(2, 1, 0, 0, 1));
+    }
+
+    @Test
     void reindexRecomputesBlindIndexes() throws Exception {
         FieldCipher cipher = new FieldCipher(v1);
         insert(1, null, null, null, cipher.encrypt("Maria@X.com", "Cliente.email"));

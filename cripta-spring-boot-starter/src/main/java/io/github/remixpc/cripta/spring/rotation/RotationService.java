@@ -89,6 +89,7 @@ public class RotationService {
                     status.put("onPrimaryKey", s.onPrimaryKey());
                     status.put("onOlderKeys", s.onOlderKeys());
                     status.put("plaintext", s.plaintext());
+                    status.put("ownKeys", s.ownKeys());
                     status.put("upToDate", s.upToDate());
                 } catch (Exception e) {
                     status.put("error", e.getMessage());

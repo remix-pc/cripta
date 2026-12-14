@@ -1,7 +1,10 @@
 package io.github.remixpc.cripta.hibernate;
 
 import io.github.remixpc.cripta.CriptaException;
+import io.github.remixpc.cripta.CriptaTenant;
+import io.github.remixpc.cripta.TenantCipher;
 import org.hibernate.dialect.Dialect;
+import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.models.spi.MemberDetails;
 import org.hibernate.type.descriptor.WrapperOptions;
 import org.hibernate.type.descriptor.jdbc.JdbcType;
@@ -9,6 +12,8 @@ import org.hibernate.usertype.AnnotationBasedUserType;
 import org.hibernate.usertype.UserTypeCreationContext;
 
 import java.io.Serializable;
+import java.lang.reflect.Field;
+import java.lang.reflect.Type;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -24,12 +29,17 @@ import java.util.Objects;
  *   <li>Dirty checking compares plaintext, so random IVs never cause phantom updates.</li>
  *   <li>{@link #disassemble} returns ciphertext, so a second-level cache never holds plaintext.</li>
  *   <li>Query parameters bound to a deterministic attribute are encrypted the same way, so {@code =} matches.</li>
+ *   <li>Complex types (records, objects, collections) are stored as encrypted JSON.</li>
+ *   <li>With a {@link TenantCipher} registered, randomized values use the current tenant's key.</li>
  * </ul>
  */
 public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object> {
     private String context;
     private Codec codec;
     private Encrypted.Mode mode;
+    /** Set for complex types stored as JSON; null otherwise. */
+    private Type jsonType;
+    private Class<?> jsonClass;
 
     /**
      * Hibernate calls this constructor first, so every {@code @Encrypted} attribute gets its own instance.
@@ -52,16 +62,38 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         String where = member.getDeclaringType().getName() + "." + member.getName();
         String typeName = member.getType().getName();
         this.codec = Codec.forTypeName(typeName);
-        if (codec == null) {
-            throw new CriptaException("@Encrypted does not support " + typeName + " (" + where + ")");
-        }
         this.mode = annotation.mode();
-        if (mode == Encrypted.Mode.DETERMINISTIC && codec == Codec.BYTES) {
-            throw new CriptaException("@Encrypted(mode = DETERMINISTIC) does not support byte[] (" + where + ")");
+        if (codec == null) {
+            Field field = field(member.getDeclaringType().getName(), member.getName(), where);
+            if (field.getType().isPrimitive()) {
+                throw new CriptaException("@Encrypted does not support " + typeName + " (" + where + ")");
+            }
+            this.jsonType = field.getGenericType();
+            this.jsonClass = field.getType();
+            this.codec = Codec.STRING;
+        }
+        if (mode == Encrypted.Mode.DETERMINISTIC && (codec == Codec.BYTES || jsonType != null)) {
+            throw new CriptaException("@Encrypted(mode = DETERMINISTIC) supports simple types only (" + where + ")");
         }
         this.context = annotation.context().isBlank()
                 ? simpleName(member.getDeclaringType().getName()) + "." + member.getName()
                 : annotation.context();
+    }
+
+    private static Field field(String className, String name, String where) {
+        try {
+            Class<?> type = Class.forName(className, false, Thread.currentThread().getContextClassLoader());
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+                try {
+                    return c.getDeclaredField(name);
+                } catch (NoSuchFieldException ignored) {
+                    // superclass
+                }
+            }
+        } catch (ClassNotFoundException e) {
+            throw new CriptaException("Cannot load " + className, e);
+        }
+        throw new CriptaException("@Encrypted on complex types needs field access (" + where + ")");
     }
 
     static String simpleName(String className) {
@@ -86,12 +118,13 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
     @Override
     @SuppressWarnings("unchecked")
     public Class<Object> returnedClass() {
-        return (Class<Object>) codec.javaClass;
+        return (Class<Object>) (jsonClass != null ? jsonClass : codec.javaClass);
     }
 
     @Override
     public Object nullSafeGet(ResultSet rs, int position, WrapperOptions options) throws SQLException {
-        return binary() ? decrypt(rs.getBytes(position)) : decrypt(rs.getString(position));
+        Object stored = binary() ? rs.getBytes(position) : rs.getString(position);
+        return stored == null ? null : decrypt(stored, options);
     }
 
     @Override
@@ -100,34 +133,81 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         if (value == null) {
             st.setNull(index, getSqlType());
         } else if (binary()) {
-            st.setBytes(index, (byte[]) encrypt(value));
+            st.setBytes(index, (byte[]) encrypt(value, options));
         } else {
-            st.setString(index, (String) encrypt(value));
+            st.setString(index, (String) encrypt(value, options));
         }
     }
 
-    private Object encrypt(Object plaintext) {
-        if (binary()) {
-            return CriptaRegistry.fieldCipher().encryptBytes((byte[]) plaintext, context);
-        }
-        String text = codec.toText(plaintext);
-        return mode == Encrypted.Mode.DETERMINISTIC
-                ? CriptaRegistry.deterministicCipher().encrypt(text, context)
-                : CriptaRegistry.fieldCipher().encrypt(text, context);
+    private String toText(Object value) {
+        return jsonType != null ? CriptaRegistry.json().write(value) : codec.toText(value);
     }
 
-    private Object decrypt(Object stored) {
-        if (binary()) {
-            return CriptaRegistry.fieldCipher().decryptBytes((byte[]) stored, context);
+    private Object fromText(String text) {
+        return jsonType != null ? CriptaRegistry.json().read(text, jsonType) : codec.fromText(text);
+    }
+
+    /** Tenant for this operation: Hibernate's session tenant, else {@link CriptaTenant#current()}. */
+    private static String tenant(WrapperOptions options) {
+        SharedSessionContractImplementor session = options == null ? null : options.getSession();
+        Object id = session == null ? null : session.getTenantIdentifierValue();
+        String tenant = id != null ? String.valueOf(id) : CriptaTenant.current();
+        if (tenant == null) {
+            throw new CriptaException("No current tenant. Use Hibernate multi-tenancy, CriptaTenant.run(...) or a "
+                    + "TenantResolver bean.");
         }
-        String text = mode == Encrypted.Mode.DETERMINISTIC
-                ? CriptaRegistry.deterministicCipher().decrypt((String) stored, context)
-                : CriptaRegistry.fieldCipher().decrypt((String) stored, context);
-        return codec.fromText(text);
+        return tenant;
+    }
+
+    private Object encrypt(Object plaintext, WrapperOptions options) {
+        TenantCipher tenants = CriptaRegistry.tenantCipher();
+        if (mode == Encrypted.Mode.DETERMINISTIC) {
+            return CriptaRegistry.deterministicCipher().encrypt(toText(plaintext), context);
+        }
+        if (tenants != null) {
+            String tenant = tenant(options);
+            return binary() ? tenants.encryptBytes(tenant, (byte[]) plaintext, context)
+                    : tenants.encrypt(tenant, toText(plaintext), context);
+        }
+        return binary() ? CriptaRegistry.fieldCipher().encryptBytes((byte[]) plaintext, context)
+                : CriptaRegistry.fieldCipher().encrypt(toText(plaintext), context);
+    }
+
+    private Object decrypt(Object stored, WrapperOptions options) {
+        if (mode == Encrypted.Mode.DETERMINISTIC) {
+            return fromText(CriptaRegistry.deterministicCipher().decrypt((String) stored, context));
+        }
+        if (binary()) {
+            byte[] bytes = (byte[]) stored;
+            return TenantCipher.isTenantValue(bytes)
+                    ? requireTenants().decryptBytes(tenant(options), bytes, context)
+                    : CriptaRegistry.fieldCipher().decryptBytes(bytes, context);
+        }
+        String text = (String) stored;
+        return fromText(TenantCipher.isTenantValue(text)
+                ? requireTenants().decrypt(tenant(options), text, context)
+                : CriptaRegistry.fieldCipher().decrypt(text, context));
+    }
+
+    private static TenantCipher requireTenants() {
+        TenantCipher tenants = CriptaRegistry.tenantCipher();
+        if (tenants == null) {
+            throw new CriptaException("Found a tenant-encrypted value but tenant keys are not configured");
+        }
+        return tenants;
     }
 
     @Override
     public boolean equals(Object x, Object y) {
+        if (x == y) {
+            return true;
+        }
+        if (x == null || y == null) {
+            return false;
+        }
+        if (jsonType != null) {
+            return toText(x).equals(toText(y));
+        }
         if (x instanceof java.math.BigDecimal a && y instanceof java.math.BigDecimal b) {
             return a.compareTo(b) == 0;
         }
@@ -136,6 +216,12 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
 
     @Override
     public int hashCode(Object x) {
+        if (x == null) {
+            return 0;
+        }
+        if (jsonType != null) {
+            return toText(x).hashCode();
+        }
         if (x instanceof java.math.BigDecimal d) {
             return d.stripTrailingZeros().hashCode();
         }
@@ -144,27 +230,44 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
 
     @Override
     public Object deepCopy(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (jsonType != null) {
+            return fromText(toText(value));
+        }
         return value instanceof byte[] bytes ? bytes.clone() : value;
     }
 
     @Override
     public boolean isMutable() {
-        return binary();
+        return binary() || jsonType != null;
     }
 
-    /** Ciphertext, never plaintext, goes to the second-level cache. */
+    /**
+     * Ciphertext, never plaintext, goes to the second-level cache. Cache entries use the application key: the cache
+     * has no session, so it has no tenant.
+     */
     @Override
     public Serializable disassemble(Object value) {
-        return value == null ? null : (Serializable) encrypt(value);
+        if (value == null) {
+            return null;
+        }
+        return binary() ? CriptaRegistry.fieldCipher().encryptBytes((byte[]) value, context)
+                : CriptaRegistry.fieldCipher().encrypt(toText(value), context);
     }
 
     @Override
     public Object assemble(Serializable cached, Object owner) {
-        return cached == null ? null : decrypt(cached);
+        if (cached == null) {
+            return null;
+        }
+        return binary() ? CriptaRegistry.fieldCipher().decryptBytes((byte[]) cached, context)
+                : fromText(CriptaRegistry.fieldCipher().decrypt((String) cached, context));
     }
 
     @Override
     public long getDefaultSqlLength(Dialect dialect, JdbcType jdbcType) {
-        return 1024;
+        return jsonType != null ? 4000 : 1024;
     }
 }

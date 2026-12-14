@@ -4,16 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>io.github.remixpc.cripta</groupId>
+    <groupId>io.github.remix-pc</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>0.7.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-kms-vault</artifactId>
+  <name>cripta-kms-vault</name>
   <description>Master key in HashiCorp Vault Transit (vault-transit://)</description>
 
   <dependencies>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-core</artifactId>
     </dependency>
     <dependency>

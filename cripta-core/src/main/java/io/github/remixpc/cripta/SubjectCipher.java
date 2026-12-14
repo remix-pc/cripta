@@ -40,24 +40,14 @@ public final class SubjectCipher {
         }
     }
 
-    private record Cached(Aead aead, Instant expiresAt) {
-    }
-
-    private final Aead keyEncryptionKey;
-    private final SubjectKeyStore store;
-    private final Duration cacheTtl;
-    private final Clock clock;
-    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    private final Keyring keyring;
 
     public SubjectCipher(KeyProvider keys, SubjectKeyStore store) {
         this(keys, store, Duration.ofSeconds(60), Clock.systemUTC());
     }
 
     public SubjectCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock) {
-        this.keyEncryptionKey = Primitives.get(keys, Purpose.AEAD, Aead.class);
-        this.store = store;
-        this.cacheTtl = cacheTtl;
-        this.clock = clock;
+        this.keyring = new Keyring(keys, store, "subject", cacheTtl, clock, SubjectForgottenException::new);
     }
 
     /** Encrypts for the subject, creating their key on first use. */
@@ -104,49 +94,14 @@ public final class SubjectCipher {
 
     /** Deletes the subject's key. Irreversible. Returns false if the subject had no key. */
     public boolean forget(String subjectId) {
-        cache.remove(subjectId);
-        return store.delete(subjectId);
+        return keyring.delete(subjectId);
     }
 
     private Aead aead(String subjectId, boolean create) throws GeneralSecurityException {
-        Instant now = clock.instant();
-        Cached cached = cache.get(subjectId);
-        if (cached != null && now.isBefore(cached.expiresAt())) {
-            return cached.aead();
-        }
-        String json = store.load(subjectId).orElse(null);
-        if (json == null) {
-            if (!create) {
-                throw new SubjectForgottenException(subjectId);
-            }
-            KeysetHandle fresh = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM);
-            String encrypted = TinkJsonProtoKeysetFormat.serializeEncryptedKeyset(fresh, keyEncryptionKey,
-                    keysetAssociatedData(subjectId));
-            if (!store.saveIfAbsent(subjectId, encrypted)) {
-                json = store.load(subjectId).orElseThrow(() -> new SubjectForgottenException(subjectId));
-            } else {
-                json = encrypted;
-            }
-        }
-        KeysetHandle handle = TinkJsonProtoKeysetFormat.parseEncryptedKeyset(json, keyEncryptionKey,
-                keysetAssociatedData(subjectId));
-        Aead aead = handle.getPrimitive(RegistryConfiguration.get(), Aead.class);
-        cache.put(subjectId, new Cached(aead, now.plus(cacheTtl)));
-        return aead;
+        return keyring.aead(keyring.requireOwner(subjectId), create);
     }
 
-    private static byte[] keysetAssociatedData(String subjectId) {
-        return Primitives.associatedData("subject-keyset", requireSubject(subjectId));
-    }
-
-    private static byte[] associatedData(String subjectId, String context) {
-        return Primitives.associatedData("subject", requireSubject(subjectId) + "\u0000" + context);
-    }
-
-    private static String requireSubject(String subjectId) {
-        if (subjectId == null || subjectId.isBlank() || subjectId.length() > 128) {
-            throw new CriptaException("Subject id must be 1-128 characters");
-        }
-        return subjectId;
+    private byte[] associatedData(String subjectId, String context) {
+        return keyring.associatedData(subjectId, context);
     }
 }

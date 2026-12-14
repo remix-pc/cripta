@@ -39,8 +39,15 @@ public final class ColumnMigrator {
         }
     }
 
-    /** Where the values of a column stand. */
-    public record KeyStatus(long values, long onPrimaryKey, long onOlderKeys, long plaintext) {
+    /**
+     * Where the values of a column stand. {@code ownKeys} counts values under a tenant or subject key: they follow
+     * their own key and are never touched by {@link #reencrypt}.
+     */
+    public record KeyStatus(long values, long onPrimaryKey, long onOlderKeys, long plaintext, long ownKeys) {
+        public KeyStatus(long values, long onPrimaryKey, long onOlderKeys, long plaintext) {
+            this(values, onPrimaryKey, onOlderKeys, plaintext, 0);
+        }
+
         public boolean upToDate() {
             return onOlderKeys == 0 && plaintext == 0;
         }
@@ -120,8 +127,12 @@ public final class ColumnMigrator {
 
     /** Counts values on the primary key, on older keys and in plaintext, without changing anything. */
     public KeyStatus status(ReencryptSpec spec) throws SQLException {
-        long[] counts = new long[3];
+        long[] counts = new long[4];
         Result scan = run(spec.table(), spec.idColumn(), spec.column(), spec.column(), spec.binary(), (id, value) -> {
+            if (ownKeyed(value)) {
+                counts[3]++;
+                return null;
+            }
             boolean encrypted = spec.binary() ? isBinaryEncrypted((byte[]) value)
                     : spec.mode() == Mode.DETERMINISTIC ? DeterministicCipher.isEncrypted((String) value)
                     : FieldCipher.isEncrypted((String) value);
@@ -131,7 +142,7 @@ public final class ColumnMigrator {
             counts[!encrypted ? 2 : primary ? 0 : 1]++;
             return null;
         }, BatchListener.NONE);
-        return new KeyStatus(scan.scanned(), counts[0], counts[1], counts[2]);
+        return new KeyStatus(scan.scanned(), counts[0], counts[1], counts[2], counts[3]);
     }
 
     /** Like {@link #reencrypt(ReencryptSpec)}, reporting each batch to {@code listener}. */
@@ -142,6 +153,9 @@ public final class ColumnMigrator {
             require(fieldCipher, "AEAD");
         }
         return run(spec.table(), spec.idColumn(), spec.column(), spec.column(), spec.binary(), (id, value) -> {
+            if (ownKeyed(value)) {
+                return null; // tenant or subject key: never re-encrypt, and never treat as plaintext
+            }
             if (spec.binary()) {
                 byte[] stored = (byte[]) value;
                 if (fieldCipher.usesPrimaryKey(stored)) {
@@ -268,6 +282,12 @@ public final class ColumnMigrator {
                     + " is not encrypted. Run with fromPlaintext to encrypt existing plaintext.");
         }
         return value;
+    }
+
+    private static boolean ownKeyed(Object value) {
+        return value instanceof String s
+                ? TenantCipher.isTenantValue(s) || s.startsWith(SubjectCipher.TEXT_PREFIX)
+                : TenantCipher.isTenantValue((byte[]) value);
     }
 
     private static boolean isBinaryEncrypted(byte[] stored) {

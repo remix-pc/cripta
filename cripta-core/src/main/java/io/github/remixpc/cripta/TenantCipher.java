@@ -1,0 +1,129 @@
+package io.github.remixpc.cripta;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Base64;
+
+/**
+ * One key per tenant, for multi-tenant applications. A value encrypted for tenant A only decrypts as tenant A, so a
+ * missing {@code where tenant_id = ?} returns errors instead of another customer's data, and a leaked tenant key
+ * exposes only that tenant. {@link #forget(String)} erases a whole tenant at once (crypto-shredding).
+ *
+ * <p>Tenant keys are stored by a {@link SubjectKeyStore} (e.g. a {@link JdbcSubjectKeyStore} on
+ * {@code cripta_tenant_key}), encrypted with the application AEAD keyset, and cached for {@code cacheTtl}.
+ *
+ * <p>Formats: text {@code cripta1t:} + Base64url; binary {@code 0x02} + ciphertext.
+ */
+public final class TenantCipher {
+    public static final String TEXT_PREFIX = "cripta1t:";
+    static final byte BINARY_VERSION = 0x02;
+    private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
+    private static final Base64.Decoder B64D = Base64.getUrlDecoder();
+
+    /** The tenant's key was deleted, or the tenant never had one. */
+    public static class TenantKeyMissingException extends CriptaException {
+        public TenantKeyMissingException(String tenantId) {
+            super("Tenant " + tenantId + " has no key (forgotten or never written); its data cannot be decrypted");
+        }
+    }
+
+    private final Keyring keyring;
+
+    public TenantCipher(KeyProvider keys, SubjectKeyStore store) {
+        this(keys, store, Duration.ofSeconds(60), Clock.systemUTC());
+    }
+
+    public TenantCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock) {
+        this.keyring = new Keyring(keys, store, "tenant", cacheTtl, clock, TenantKeyMissingException::new);
+    }
+
+    public String encrypt(String tenantId, String plaintext, String context) {
+        return CriptaObservers.observe("tenant", "encrypt", () -> plaintext == null ? null
+                : TEXT_PREFIX + B64.encodeToString(seal(tenantId, plaintext.getBytes(StandardCharsets.UTF_8), context)));
+    }
+
+    public String decrypt(String tenantId, String stored, String context) {
+        return CriptaObservers.observe("tenant", "decrypt", () -> {
+            if (stored == null) {
+                return null;
+            }
+            if (!isTenantValue(stored)) {
+                throw new CriptaException("Value for context '" + context + "' is not in cripta tenant format");
+            }
+            byte[] ct;
+            try {
+                ct = B64D.decode(stored.substring(TEXT_PREFIX.length()));
+            } catch (IllegalArgumentException e) {
+                throw failed(context);
+            }
+            return new String(open(tenantId, ct, context), StandardCharsets.UTF_8);
+        });
+    }
+
+    public byte[] encryptBytes(String tenantId, byte[] plaintext, String context) {
+        return CriptaObservers.observe("tenant", "encrypt", () -> {
+            if (plaintext == null) {
+                return null;
+            }
+            byte[] ct = seal(tenantId, plaintext, context);
+            return ByteBuffer.allocate(1 + ct.length).put(BINARY_VERSION).put(ct).array();
+        });
+    }
+
+    public byte[] decryptBytes(String tenantId, byte[] stored, String context) {
+        return CriptaObservers.observe("tenant", "decrypt", () -> {
+            if (stored == null) {
+                return null;
+            }
+            if (!isTenantValue(stored)) {
+                throw new CriptaException("Value for context '" + context + "' is not in cripta tenant format");
+            }
+            return open(tenantId, Arrays.copyOfRange(stored, 1, stored.length), context);
+        });
+    }
+
+    /** Deletes the tenant's key: all its values become unreadable. Irreversible. */
+    public boolean forget(String tenantId) {
+        return keyring.delete(tenantId);
+    }
+
+    public static boolean isTenantValue(String stored) {
+        return stored != null && stored.startsWith(TEXT_PREFIX);
+    }
+
+    public static boolean isTenantValue(byte[] stored) {
+        return stored != null && stored.length > 1 && stored[0] == BINARY_VERSION;
+    }
+
+    private byte[] seal(String tenantId, byte[] plaintext, String context) {
+        try {
+            return keyring.aead(keyring.requireOwner(tenantId), true)
+                    .encrypt(plaintext, keyring.associatedData(tenantId, context));
+        } catch (GeneralSecurityException e) {
+            throw new CriptaException("Encryption failed for context '" + context + "'", e);
+        }
+    }
+
+    private byte[] open(String tenantId, byte[] ciphertext, String context) {
+        try {
+            return keyring.aead(keyring.requireOwner(tenantId), false)
+                    .decrypt(ciphertext, keyring.associatedData(tenantId, context));
+        } catch (GeneralSecurityException e) {
+            throw failed(context);
+        }
+    }
+
+    private static CriptaException failed(String context) {
+        return new CriptaException("Decryption failed for context '" + context
+                + "' (wrong tenant, wrong context or tampered value)");
+    }
+
+    @Override
+    public String toString() {
+        return "TenantCipher[keys=hidden]";
+    }
+}

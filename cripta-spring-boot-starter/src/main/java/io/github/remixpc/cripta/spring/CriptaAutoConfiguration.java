@@ -239,6 +239,19 @@ public class CriptaAutoConfiguration {
             }
             return new SubjectCipher(keys, store, s.getCacheTtl(), Clock.systemUTC());
         }
+
+        @Bean
+        @ConditionalOnMissingBean
+        @ConditionalOnBooleanProperty("cripta.tenants.enabled")
+        public io.github.remixpc.cripta.TenantCipher criptaTenantCipher(DataSource dataSource, KeyProvider keys,
+                CriptaProperties properties) {
+            CriptaProperties.TenantSettings t = properties.getTenants();
+            JdbcSubjectKeyStore store = new JdbcSubjectKeyStore(dataSource::getConnection, t.getTable());
+            if (t.isCreateTable()) {
+                store.createTableIfMissing();
+            }
+            return new io.github.remixpc.cripta.TenantCipher(keys, store, t.getCacheTtl(), Clock.systemUTC());
+        }
     }
 
     /** Makes sure the ciphers are registered before Hibernate builds the EntityManagerFactory. */
@@ -248,11 +261,28 @@ public class CriptaAutoConfiguration {
         @Bean
         HibernatePropertiesCustomizer criptaHibernatePropertiesCustomizer(FieldCipher fieldCipher,
                 ObjectProvider<DeterministicCipher> deterministic, ObjectProvider<BlindIndexer> blindIndexer,
-                ObjectProvider<RowTagger> rowTagger) {
+                ObjectProvider<RowTagger> rowTagger, ObjectProvider<io.github.remixpc.cripta.TenantCipher> tenants,
+                ObjectProvider<TenantResolver> tenantResolver) {
             CriptaRegistry.register(fieldCipher);
             deterministic.ifAvailable(CriptaRegistry::register);
             blindIndexer.ifAvailable(CriptaRegistry::register);
             rowTagger.ifAvailable(CriptaRegistry::register);
+            CriptaRegistry.register(tenants.getIfAvailable());
+            tenantResolver.ifAvailable(r -> io.github.remixpc.cripta.CriptaTenant.setResolver(r::currentTenant));
+            return properties -> {
+            };
+        }
+    }
+
+    /** Complex {@code @Encrypted} types are written with the application's own JsonMapper. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = {"tools.jackson.databind.json.JsonMapper",
+            "org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer"})
+    static class CriptaHibernateJson {
+        @Bean
+        HibernatePropertiesCustomizer criptaHibernateJsonMapper(
+                ObjectProvider<tools.jackson.databind.json.JsonMapper> mapper) {
+            mapper.ifAvailable(CriptaRegistry::registerJsonMapper);
             return properties -> {
             };
         }

@@ -7,6 +7,7 @@ Encryption for Java and JPA that's hard to get wrong: encrypted fields, search o
 class Cliente {
   @Encrypted private String cpf;                        // "cripta1:ARNW..." in the database
   @Encrypted private LocalDate nascimento;              // also Integer, Long, BigDecimal, Instant, byte[]...
+  @Encrypted private Endereco endereco;                 // records, objects, List, Map: stored as encrypted JSON
 
   @Encrypted private String email;                      // randomized...
   @BlindIndex(of = "email", normalize = LOWER_TRIM)     // ...but searchable, case-insensitive
@@ -34,6 +35,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | API keys, signed links | `TokenService` | 256-bit random tokens stored as SHA-256; HMAC with expiry |
 | Encrypted JSON | `@JsonEncrypted` (`cripta-jackson`, `cripta-jackson2`) | DTOs, messages, cache: any type, same format as the database |
 | Row integrity | `@RowTag`, `RowTagger` | HMAC over id + plaintext; detects values swapped between rows |
+| Multi-tenant apps | `cripta.tenants.enabled`, `TenantCipher` | one key per tenant; another tenant's row fails to decrypt; `forget(tenant)` |
 | Right to erasure (LGPD) | `SubjectCipher` | one key per person; `forget(id)` makes their data unreadable |
 | Rotation and adoption | `ColumnMigrator`, `cripta` CLI | batch re-encrypt, reindex, encrypt existing plaintext |
 | Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-azure`, `-vault` | the KMS key never leaves the KMS |
@@ -44,9 +46,9 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 
 ```xml
 <dependency>
-  <groupId>io.github.remixpc.cripta</groupId>
+  <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.6.0-SNAPSHOT</version>
+  <version>0.7.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -121,6 +123,18 @@ Column encryption binds a value to its column, not to its row. Someone with writ
 
 With Micrometer present, every operation is counted as `cripta.operations{primitive, operation, outcome}`. A rise in `outcome=failure` for `field.decrypt` or `row_tag.verify` points to tampering or a wrong keyset. Metrics carry no values, contexts or keys.
 
+## One key per tenant
+
+With `cripta.tenants.enabled=true`, every randomized `@Encrypted` value is encrypted with the current tenant's key, which is kept in `cripta_tenant_key`, encrypted by the AEAD keyset.
+
+- **Finding the tenant:** cripta uses Hibernate's tenant (`@TenantId`, `tenantIdentifier`) when there is one. Otherwise it asks a `TenantResolver` bean, then `CriptaTenant.run("acme", ...)`. With no tenant, writes fail.
+- **What it stops:** a query that forgets `where tenant = ?` gets decryption errors instead of another customer's data, and one leaked tenant key exposes only that tenant.
+- **Erasing a tenant:** `TenantCipher.forget("acme")` makes all of that tenant's data unreadable at once.
+- **Shared across tenants:** deterministic fields and blind indexes still use the application keys, so they can be searched. The second-level cache also uses the application key, because it has no tenant.
+- **Rotation:** the rotation job leaves tenant values alone; `/actuator/cripta` counts them as `ownKeys`. Rotating the AEAD keyset doesn't re-wrap the tenant keys, so keep old AEAD keys in the keyset. Tink does that by default.
+
+Complex types (records, objects, `List`, `Map`) work with or without tenant keys. They are written as JSON with Spring Boot's `JsonMapper` (or Jackson 2) and then encrypted. Dirty checking compares the JSON, so changing a list in place is saved. Deterministic mode supports simple types only.
+
 ## Forgetting a person
 
 With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default).
@@ -146,5 +160,5 @@ Apache-2.0
 
 ## Roadmap
 
-- Next: Maven Central release.
+- Maven Central: the POMs are ready (groupId `io.github.remix-pc`, sources, javadoc, signing). To publish, verify the `io.github.remix-pc` namespace on central.sonatype.com, put the Portal token in `~/.m2/settings.xml` as server `central`, then run `./mvnw -P release deploy`. `cripta-sample` is never published.
 - Not tested against the real cloud: the GCP module is checked only for discovery and URI validation, because there is no Cloud KMS emulator. The Azure module runs against the Lowkey Vault emulator; `DefaultAzureCredential` itself is not exercised.

@@ -4,16 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>io.github.remixpc.cripta</groupId>
+    <groupId>io.github.remix-pc</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>0.7.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-jackson2</artifactId>
+  <name>cripta-jackson2</name>
   <description>@JsonEncrypted for Jackson 2 (com.fasterxml)</description>
 
   <dependencies>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-core</artifactId>
     </dependency>
     <dependency>
@@ -26,7 +27,7 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-jackson</artifactId>
       <scope>test</scope>
     </dependency>

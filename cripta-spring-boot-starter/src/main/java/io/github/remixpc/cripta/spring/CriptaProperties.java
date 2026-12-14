@@ -77,6 +77,33 @@ public class CriptaProperties {
         this.kmsUri = kmsUri;
     }
 
+    private final TenantSettings tenants = new TenantSettings();
+
+    public TenantSettings getTenants() {
+        return tenants;
+    }
+
+    /** One key per tenant for randomized {@code @Encrypted} values ({@code TenantCipher}). Needs a DataSource. */
+    public static class TenantSettings {
+        /** Encrypt randomized {@code @Encrypted} values with the current tenant's key. */
+        private boolean enabled;
+        /** Table that holds the encrypted tenant keys. */
+        private String table = "cripta_tenant_key";
+        /** Create the table on startup if it is missing. */
+        private boolean createTable = true;
+        /** How long a node keeps a tenant key in memory. */
+        private java.time.Duration cacheTtl = java.time.Duration.ofMinutes(5);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getTable() { return table; }
+        public void setTable(String table) { this.table = table; }
+        public boolean isCreateTable() { return createTable; }
+        public void setCreateTable(boolean createTable) { this.createTable = createTable; }
+        public java.time.Duration getCacheTtl() { return cacheTtl; }
+        public void setCacheTtl(java.time.Duration cacheTtl) { this.cacheTtl = cacheTtl; }
+    }
+
     public SubjectSettings getSubjects() {
         return subjects;
     }

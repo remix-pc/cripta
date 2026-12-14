@@ -4,16 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>io.github.remixpc.cripta</groupId>
+    <groupId>io.github.remix-pc</groupId>
     <artifactId>cripta-parent</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>0.7.0-SNAPSHOT</version>
   </parent>
   <artifactId>cripta-jackson</artifactId>
+  <name>cripta-jackson</name>
   <description>@JsonEncrypted for Jackson 3: encrypted fields in JSON payloads</description>
 
   <dependencies>
     <dependency>
-      <groupId>io.github.remixpc.cripta</groupId>
+      <groupId>io.github.remix-pc</groupId>
       <artifactId>cripta-core</artifactId>
     </dependency>
     <dependency>
