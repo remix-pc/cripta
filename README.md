@@ -214,5 +214,5 @@ CI runs the same build on every push (`.github/workflows/ci.yml`).
 
 ## Status
 
-- **Maven Central:** published from 1.1.0 under `io.github.remix-pc`. Artifacts are signed with key `E41E16065E7EC0A77713CBDA81F68A77C6CFB9AB` (on keyserver.ubuntu.com). Releasing: [docs/publishing.md](docs/publishing.md).
+- **Maven Central:** published from 1.1.0 under `io.github.remix-pc`. Artifacts are signed with key `E41E16065E7EC0A77713CBDA81F68A77C6CFB9AB` (on keyserver.ubuntu.com).
 - Not tested against the real cloud: the GCP module is checked only for discovery and URI validation, because there is no Cloud KMS emulator. The Azure module runs against the Lowkey Vault emulator; `DefaultAzureCredential` itself is not exercised.

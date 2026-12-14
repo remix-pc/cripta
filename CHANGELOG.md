@@ -18,7 +18,7 @@ From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API s
 - **Search reindex:** `ColumnMigrator.reindexSearch` and `cripta reindex-search` recompute `@SearchIndex` columns after rotating the MAC keyset. `reindex` and `reindex-search` take `--tenant-column` for values under tenant keys.
 - **Spring Data JDBC:** `@Encrypted` also works in embedded objects, child entities, and lists, sets and maps of them.
 - **API:** `CriptaObservers` and `KeyWrapStatus` are now stable. Javadoc is checked on every release build.
-- **Builds:** GitHub Actions CI runs the full build, Docker tests included. A manual workflow uploads to Maven Central.
+- **Builds:** GitHub Actions CI runs the full build, Docker tests included.
 
 ## 0.9.0
 
