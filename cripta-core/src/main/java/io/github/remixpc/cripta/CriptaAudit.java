@@ -12,6 +12,7 @@ import java.util.function.Supplier;
  * or deleted, if the entity has {@code @Encrypted} fields. Loading 10,000 rows sends 10,000 events: aggregate or
  * sample in the sink if that is too many.
  */
+@io.github.remixpc.cripta.Experimental
 public final class CriptaAudit {
     /** One access. {@code fields} are the encrypted fields involved; {@code principal} and {@code tenant} may be null. */
     public record AccessEvent(Instant at, Action action, String entity, String id, List<String> fields, String tenant,

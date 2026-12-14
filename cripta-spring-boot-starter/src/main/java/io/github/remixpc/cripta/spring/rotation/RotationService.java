@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * batch by batch with a pause, while the application keeps running. Rows the application changes meanwhile are
  * skipped, never overwritten. Running it on several instances at once is safe but wasteful.
  */
+@io.github.remixpc.cripta.Experimental
 public class RotationService {
     private static final Logger log = LoggerFactory.getLogger(RotationService.class);
 

@@ -27,6 +27,7 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)
+@io.github.remixpc.cripta.Experimental
 public @interface SearchIndex {
     /** Name of the field (in the same entity) whose value is indexed. */
     String of();

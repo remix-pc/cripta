@@ -36,7 +36,15 @@ public final class SubjectCipher {
     /** The subject's key was deleted: their data is gone for good. */
     public static class SubjectForgottenException extends CriptaException {
         public SubjectForgottenException(String subjectId) {
-            super("Subject " + subjectId + " was forgotten; their data can no longer be decrypted");
+            super("The subject was forgotten; their data can no longer be decrypted");
+            this.subjectId = subjectId;
+        }
+
+        private final transient String subjectId;
+
+        /** The subject id, kept out of the message because it may be personal data. */
+        public String subjectId() {
+            return subjectId;
         }
     }
 

@@ -43,6 +43,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-azure`, `-vault` | the KMS key never leaves the KMS |
 | Operations | `/actuator/cripta`, Micrometer | rotation status per column, background re-encryption, `cripta.operations` metrics |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
+| Without JPA | `cripta-spring-data-jdbc` | `@Encrypted` on Spring Data JDBC entities and records; same column format |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
 
@@ -50,7 +51,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 <dependency>
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.8.0-SNAPSHOT</version>
+  <version>0.9.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -147,6 +148,7 @@ With `cripta.tenants.enabled=true`, every randomized `@Encrypted` value is encry
 - **What it stops:** a query that forgets `where tenant = ?` gets decryption errors instead of another customer's data, and one leaked tenant key exposes only that tenant.
 - **Erasing a tenant:** `TenantCipher.forget("acme")` makes all of that tenant's data unreadable at once.
 - **Shared across tenants:** deterministic fields and blind indexes still use the application keys, so they can be searched. The second-level cache also uses the application key, because it has no tenant.
+- **Strict mode:** values written before tenant keys were turned on use the application key and still decrypt for any tenant. Once they are migrated, set `cripta.tenants.strict=true` and such values are refused.
 - **Rotating one tenant's key:** `POST /actuator/cripta/{tenant}` gives the tenant a new key, then re-encrypts that tenant's rows in the background. It covers every entity with `@TenantId` or a `@TenantColumn` field. Old values keep decrypting meanwhile.
 - **Rotating the application AEAD key:** the background job (`POST /actuator/cripta`) also re-wraps tenant and subject keys with the new AEAD key. Once `ownerKeys` shows `onOlderKeys=0`, the old AEAD key can be removed. The job leaves tenant values in columns alone; the endpoint counts them as `ownKeys`.
 
@@ -168,6 +170,11 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 - **Text columns grow.** Plan for about `4/3 × (bytes + 33) + 9` characters; the default column length is 1024.
 - **Protects against** leaked dumps and backups, SQL injection reads and curious DBAs.
 - **Doesn't protect against** a compromised application server, because the keys live in its memory. Without `@RowTag`, it also doesn't stop values being swapped between rows of the same column.
+
+## Security and stability
+
+0.9 was a security review: every parser is fuzzed with jqwik, and stored formats are frozen by compatibility tests that read values written by 0.9 with fixed keys. Features marked `@Experimental` (search indexes, audit, the actuator response) may still change in minor releases. See the [docs](docs/index.md): threat model, recipes, [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md). **Upgrading from 0.8: clear the second-level cache**, because cache entries now use their own context.
+
 
 ## Performance
 

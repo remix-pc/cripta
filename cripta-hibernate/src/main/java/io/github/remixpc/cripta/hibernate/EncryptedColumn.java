@@ -13,6 +13,7 @@ import io.github.remixpc.cripta.ColumnMigrator;
  * @param context  context the values are bound to
  * @param tenantColumn physical column holding the tenant ({@code @TenantId} or {@link TenantColumn}), or null
  */
+@io.github.remixpc.cripta.Internal
 public record EncryptedColumn(String entity, String property, String table, String idColumn, String column,
                               String context, Encrypted.Mode mode, boolean binary, String tenantColumn) {
     public EncryptedColumn(String entity, String property, String table, String idColumn, String column,

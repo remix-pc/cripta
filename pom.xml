@@ -6,7 +6,7 @@
 
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>0.8.0-SNAPSHOT</version>
+  <version>0.9.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>cripta</name>
   <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
@@ -34,6 +34,7 @@
     <module>cripta-hibernate</module>
     <module>cripta-jackson</module>
     <module>cripta-jackson2</module>
+    <module>cripta-spring-data-jdbc</module>
     <module>cripta-spring-boot-starter</module>
     <module>cripta-kms-aws</module>
     <module>cripta-kms-gcp</module>
@@ -54,6 +55,7 @@
     <tink-gcpkms.version>1.12.0</tink-gcpkms.version>
     <azure-keyvault-keys.version>4.13.2</azure-keyvault-keys.version>
     <azure-identity.version>1.19.1</azure-identity.version>
+    <jqwik.version>1.10.2</jqwik.version>
     <lowkey-vault.version>7.4.38</lowkey-vault.version>
     <picocli.version>4.7.7</picocli.version>
   </properties>
@@ -78,6 +80,11 @@
       <dependency>
         <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-jackson2</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-spring-data-jdbc</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

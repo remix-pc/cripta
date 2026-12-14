@@ -59,7 +59,7 @@ final class Keyring {
         try {
             return Primitives.tinkKeyId(ciphertext, offset) == load(requireOwner(owner), false).primaryKeyId();
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Could not read the key of " + domain + " " + owner, e);
+            throw new CriptaException("Could not read the key of " + describe(owner), e);
         }
     }
 
@@ -101,10 +101,10 @@ final class Keyring {
                     return;
                 }
             } catch (GeneralSecurityException e) {
-                throw new CriptaException("Could not rotate the key of " + domain + " " + owner, e);
+                throw new CriptaException("Could not rotate the key of " + describe(owner), e);
             }
         }
-        throw new CriptaException("The key of " + domain + " " + owner + " kept changing; try again");
+        throw new CriptaException("The key of " + describe(owner) + " kept changing; try again");
     }
 
     /**
@@ -126,7 +126,7 @@ final class Keyring {
                         rewrapped++;
                     }
                 } catch (GeneralSecurityException e) {
-                    throw new CriptaException("Could not re-wrap the key of " + domain + " " + owner, e);
+                    throw new CriptaException("Could not re-wrap the key of " + describe(owner), e);
                 }
             }
             if (ids.size() < batchSize) {
@@ -182,9 +182,15 @@ final class Keyring {
         return Primitives.associatedData(domain + "-keyset", requireOwner(owner));
     }
 
+    /** Tenant ids appear in messages; subject ids may be personal data (a CPF, an e-mail), so they never do. */
+    private String describe(String owner) {
+        return "tenant".equals(domain) ? "tenant " + owner : domain;
+    }
+
     String requireOwner(String owner) {
-        if (owner == null || owner.isBlank() || owner.length() > 128) {
-            throw new CriptaException("Owner id (" + domain + ") must be 1-128 characters");
+        if (owner == null || owner.isBlank() || owner.length() > 128
+                || owner.chars().anyMatch(Character::isISOControl)) {
+            throw new CriptaException("Owner id (" + domain + ") must be 1-128 characters without control characters");
         }
         return owner;
     }

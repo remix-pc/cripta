@@ -202,6 +202,9 @@ class EncryptedTypeTest {
 
         assertThat(stored).startsWith("cripta1:");
         assertThat(type.assemble((Serializable) stored, null)).isEqualTo("x");
-        assertThat(CriptaRegistry.fieldCipher().decrypt(stored, "Paciente.cpf")).isEqualTo("x");
+        assertThat(CriptaRegistry.fieldCipher().decrypt(stored, "Paciente.cpf#l2-cache")).isEqualTo("x");
+        // A value copied from the cache into the column must not decrypt as a column value.
+        assertThatThrownBy(() -> CriptaRegistry.fieldCipher().decrypt(stored, "Paciente.cpf"))
+                .isInstanceOf(CriptaException.class);
     }
 }

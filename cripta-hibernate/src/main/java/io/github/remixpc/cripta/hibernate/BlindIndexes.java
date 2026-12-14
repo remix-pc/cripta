@@ -36,6 +36,7 @@ public final class BlindIndexes {
      * The {@link BlindIndex} field computed from {@code sourceField}, if any. Used to turn {@code findByEmail(x)}
      * into a lookup on the index.
      */
+    @io.github.remixpc.cripta.Internal
     public static java.util.Optional<String> indexFieldFor(Class<?> entityClass, String sourceField) {
         List<Binding> matches = bindings(entityClass).stream()
                 .filter(b -> b.source().getName().equals(sourceField)).toList();

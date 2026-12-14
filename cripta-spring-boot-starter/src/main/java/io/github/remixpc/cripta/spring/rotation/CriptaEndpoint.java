@@ -14,6 +14,7 @@ import java.util.Map;
  * Expose it like any actuator endpoint ({@code management.endpoints.web.exposure.include=cripta}) and protect it.
  */
 @Endpoint(id = "cripta")
+@io.github.remixpc.cripta.Experimental
 public class CriptaEndpoint {
     private final RotationService rotation;
 

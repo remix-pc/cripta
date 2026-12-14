@@ -70,15 +70,45 @@ public final class PasswordHasher {
         if (password == null || stored == null || !stored.startsWith("$argon2id$")) {
             return false;
         }
+        if (exceedsCap(stored)) {
+            return false; // a planted hash with huge parameters must not exhaust memory or CPU
+        }
+        Argon2Function stored0;
+        try {
+            stored0 = Argon2Function.getInstanceFromHash(stored);
+        } catch (RuntimeException e) {
+            return false;
+        }
         try {
             var checker = Password.check(password, stored);
             if (pepper != null) {
                 checker = checker.addPepper(pepper);
             }
-            return checker.with(Argon2Function.getInstanceFromHash(stored));
+            return checker.with(stored0);
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    private static final java.util.regex.Pattern ARGON2_PARAMS =
+            java.util.regex.Pattern.compile("^\\$argon2id\\$v=\\d+\\$m=(\\d{1,10}),t=(\\d{1,10}),p=(\\d{1,10})\\$[^$]*\\$([^$]*)$");
+
+    /**
+     * Stored hashes may use up to 4x the current cost (stronger old settings), never more. Read with a regex before
+     * the hash reaches password4j, which already allocates for the parameters while parsing.
+     */
+    private boolean exceedsCap(String stored) {
+        java.util.regex.Matcher m = ARGON2_PARAMS.matcher(stored);
+        if (!m.matches()) {
+            return true;
+        }
+        long memory = Long.parseLong(m.group(1));
+        long iterations = Long.parseLong(m.group(2));
+        long parallelism = Long.parseLong(m.group(3));
+        return memory > Math.max(params.memoryKiB() * 4L, 262_144)
+                || iterations > Math.max(params.iterations() * 4L, 10)
+                || parallelism > Math.max(params.parallelism() * 4L, 8)
+                || m.group(4).length() > 128;
     }
 
     /** True if the hash was made with weaker parameters than the current ones and should be replaced after login. */

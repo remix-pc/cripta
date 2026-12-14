@@ -128,6 +128,24 @@ class TenantAndJsonTest {
     }
 
     @Test
+    void strictModeRefusesValuesUnderTheApplicationKey() {
+        Long id = save("acme");
+        String appKeyValue = CriptaRegistry.fieldCipher().encrypt("plantada", "Pedido.obs");
+        try (var s = sf.withOptions().tenantIdentifier("any").openSession()) {
+            s.inTransaction(tx -> s.createNativeMutationQuery("update Pedido set obs = :v where id = :id")
+                    .setParameter("v", appKeyValue).setParameter("id", id).executeUpdate());
+        }
+        assertThat(load("acme", id).obs).isEqualTo("plantada"); // lenient default, for migrations
+
+        CriptaRegistry.setTenantStrict(true);
+        try {
+            assertThatThrownBy(() -> load("acme", id)).hasMessageContaining("not under a tenant key");
+        } finally {
+            CriptaRegistry.setTenantStrict(false);
+        }
+    }
+
+    @Test
     void withoutHibernateTenancyTheThreadTenantIsUsed() throws Exception {
         Nota n = new Nota();
         n.texto = "oi";

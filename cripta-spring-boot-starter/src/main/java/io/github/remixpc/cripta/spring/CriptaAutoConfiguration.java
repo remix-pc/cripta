@@ -264,12 +264,13 @@ public class CriptaAutoConfiguration {
         HibernatePropertiesCustomizer criptaHibernatePropertiesCustomizer(FieldCipher fieldCipher,
                 ObjectProvider<DeterministicCipher> deterministic, ObjectProvider<BlindIndexer> blindIndexer,
                 ObjectProvider<RowTagger> rowTagger, ObjectProvider<io.github.remixpc.cripta.TenantCipher> tenants,
-                ObjectProvider<TenantResolver> tenantResolver) {
+                ObjectProvider<TenantResolver> tenantResolver, CriptaProperties criptaProperties) {
             CriptaRegistry.register(fieldCipher);
             deterministic.ifAvailable(CriptaRegistry::register);
             blindIndexer.ifAvailable(CriptaRegistry::register);
             rowTagger.ifAvailable(CriptaRegistry::register);
             CriptaRegistry.register(tenants.getIfAvailable());
+            CriptaRegistry.setTenantStrict(criptaProperties.getTenants().isStrict());
             tenantResolver.ifAvailable(r -> io.github.remixpc.cripta.CriptaTenant.setResolver(r::currentTenant));
             return properties -> {
             };

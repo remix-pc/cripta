@@ -34,6 +34,7 @@ import java.util.Objects;
  * </ul>
  */
 public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object> {
+    static final String CACHE = "#l2-cache";
     private String context;
     private Codec codec;
     private Encrypted.Mode mode;
@@ -177,6 +178,11 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         if (mode == Encrypted.Mode.DETERMINISTIC) {
             return fromText(CriptaRegistry.deterministicCipher().decrypt((String) stored, context));
         }
+        if (tenantStrict() && !(binary() ? TenantCipher.isTenantValue((byte[]) stored)
+                : TenantCipher.isTenantValue((String) stored))) {
+            throw new CriptaException("Value for context '" + context + "' is not under a tenant key "
+                    + "(cripta.tenants.strict is on)");
+        }
         if (binary()) {
             byte[] bytes = (byte[]) stored;
             return TenantCipher.isTenantValue(bytes)
@@ -187,6 +193,10 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         return fromText(TenantCipher.isTenantValue(text)
                 ? requireTenants().decrypt(tenant(options), text, context)
                 : CriptaRegistry.fieldCipher().decrypt(text, context));
+    }
+
+    private static boolean tenantStrict() {
+        return CriptaRegistry.tenantCipher() != null && CriptaRegistry.tenantStrict();
     }
 
     private static TenantCipher requireTenants() {
@@ -245,16 +255,17 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
     }
 
     /**
-     * Ciphertext, never plaintext, goes to the second-level cache. Cache entries use the application key: the cache
-     * has no session, so it has no tenant.
+     * Ciphertext, never plaintext, goes to the second-level cache. Cache entries use the application key (the cache
+     * has no session, so it has no tenant) and a context of their own, so a value copied from the cache into the
+     * column does not decrypt.
      */
     @Override
     public Serializable disassemble(Object value) {
         if (value == null) {
             return null;
         }
-        return binary() ? CriptaRegistry.fieldCipher().encryptBytes((byte[]) value, context)
-                : CriptaRegistry.fieldCipher().encrypt(toText(value), context);
+        return binary() ? CriptaRegistry.fieldCipher().encryptBytes((byte[]) value, context + CACHE)
+                : CriptaRegistry.fieldCipher().encrypt(toText(value), context + CACHE);
     }
 
     @Override
@@ -262,8 +273,8 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         if (cached == null) {
             return null;
         }
-        return binary() ? CriptaRegistry.fieldCipher().decryptBytes((byte[]) cached, context)
-                : fromText(CriptaRegistry.fieldCipher().decrypt((String) cached, context));
+        return binary() ? CriptaRegistry.fieldCipher().decryptBytes((byte[]) cached, context + CACHE)
+                : fromText(CriptaRegistry.fieldCipher().decrypt((String) cached, context + CACHE));
     }
 
     @Override

@@ -18,6 +18,7 @@ public final class CriptaRegistry {
     private static volatile RowTagger rowTagger;
     private static volatile io.github.remixpc.cripta.TenantCipher tenantCipher;
     private static volatile JsonSupport json;
+    private static volatile boolean tenantStrict;
     private static final java.util.Set<EncryptedColumn> COLUMNS = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     private CriptaRegistry() {
@@ -47,6 +48,15 @@ public final class CriptaRegistry {
     /** JSON mapper for complex {@code @Encrypted} types: a Jackson 3 JsonMapper or a Jackson 2 ObjectMapper. */
     public static void registerJsonMapper(Object mapper) {
         json = JsonSupport.of(mapper);
+    }
+
+    /** With tenant keys on, refuse randomized values that are not under a tenant key (no app-key fallback). */
+    public static void setTenantStrict(boolean strict) {
+        tenantStrict = strict;
+    }
+
+    static boolean tenantStrict() {
+        return tenantStrict;
     }
 
     /** Null unless tenant keys are on. */

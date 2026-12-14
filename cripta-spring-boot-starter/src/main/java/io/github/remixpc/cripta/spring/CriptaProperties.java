@@ -110,6 +110,11 @@ public class CriptaProperties {
         private String table = "cripta_tenant_key";
         /** Create the table on startup if it is missing. */
         private boolean createTable = true;
+        /**
+         * Refuse to read randomized values that are not under a tenant key. Turn on once all data was written with
+         * tenant keys: it stops values written with the application key from being moved between tenants.
+         */
+        private boolean strict;
         /** How long a node keeps a tenant key in memory. */
         private java.time.Duration cacheTtl = java.time.Duration.ofMinutes(5);
 
@@ -121,6 +126,8 @@ public class CriptaProperties {
         public void setCreateTable(boolean createTable) { this.createTable = createTable; }
         public java.time.Duration getCacheTtl() { return cacheTtl; }
         public void setCacheTtl(java.time.Duration cacheTtl) { this.cacheTtl = cacheTtl; }
+        public boolean isStrict() { return strict; }
+        public void setStrict(boolean strict) { this.strict = strict; }
     }
 
     public SubjectSettings getSubjects() {

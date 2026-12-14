@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Computes the tokens of {@link SearchIndex} fields, for writes and for queries. */
+@io.github.remixpc.cripta.Experimental
 public final class SearchIndexes {
     record Binding(Field index, Field source, SearchIndex annotation, String name) {
     }

@@ -8,6 +8,7 @@ import java.lang.reflect.Type;
  * Turns complex {@code @Encrypted} values (records, objects, lists, maps) into JSON and back. Uses Jackson 3 if it is
  * on the classpath, else Jackson 2. The Spring Boot starter registers the application's own mapper.
  */
+@io.github.remixpc.cripta.Internal
 public interface JsonSupport {
     String write(Object value);
 
