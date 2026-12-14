@@ -69,9 +69,11 @@ jobs:
           cache: maven
       - name: Install modules
         run: ./mvnw -B -ntp install -DskipTests -pl cripta-hibernate -am
+      # Main classes stay as built against Hibernate 7.4, which is what users get from Maven Central. Only the tests
+      # are recompiled against 8, so a binary incompatibility in the library would show up here.
       - name: Hibernate ORM 8
         if: matrix.target == 'hibernate8'
-        run: ./mvnw -B -ntp -P hibernate8 verify -pl cripta-hibernate
+        run: rm -rf cripta-hibernate/target/test-classes && ./mvnw -B -ntp -P hibernate8 -Dmaven.main.skip=true test -pl cripta-hibernate
       - name: Quarkus 4
         if: matrix.target == 'quarkus4'
         run: ./mvnw -B -ntp -Dquarkus.version=4.0.2 verify -f cripta-quarkus/pom.xml
