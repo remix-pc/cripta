@@ -60,6 +60,30 @@ class SpringDataJdbcE2eTest {
     }
 
     @Test
+    void embeddedObjectsAndChildEntitiesAreEncryptedToo() {
+        JdbcApp.Paciente p = new JdbcApp.Paciente("Lia", "555", null);
+        p.endereco = new JdbcApp.Endereco("Recife", "Rua das Flores, 10");
+        p.contatos.add(new JdbcApp.Contato("email", "lia@x.com"));
+        p.contatos.add(new JdbcApp.Contato("fone", "81 99999-0000"));
+        pacientes.save(p);
+
+        assertThat(p.endereco.rua).isEqualTo("Rua das Flores, 10");
+        assertThat(p.contatos).extracting(JdbcApp.Contato::valor).containsExactly("lia@x.com", "81 99999-0000");
+        assertThat(jdbc.queryForObject("select end_rua from paciente where id = ?", String.class, p.id))
+                .startsWith("cripta1:");
+        assertThat(jdbc.queryForObject("select end_cidade from paciente where id = ?", String.class, p.id))
+                .isEqualTo("Recife");
+        assertThat(jdbc.queryForList("select valor from contato where paciente = ? order by paciente_key",
+                String.class, p.id)).allMatch(v -> v.startsWith("cripta1:"));
+        assertThat(cipher.decrypt(jdbc.queryForObject("select valor from contato where paciente = ? and paciente_key = 0",
+                String.class, p.id), "Contato.valor")).isEqualTo("lia@x.com");
+
+        JdbcApp.Paciente loaded = pacientes.findById(p.id).orElseThrow();
+        assertThat(loaded.endereco.rua).isEqualTo("Rua das Flores, 10");
+        assertThat(loaded.contatos).extracting(JdbcApp.Contato::valor).containsExactly("lia@x.com", "81 99999-0000");
+    }
+
+    @Test
     void valuesMovedFromAnotherColumnFailToLoad() {
         JdbcApp.Paciente p = pacientes.save(new JdbcApp.Paciente("Rui", "333", null));
         JdbcApp.Nota nota = notas.save(new JdbcApp.Nota(null, "b", "y"));

@@ -35,7 +35,7 @@ class ColumnMigratorTest {
 
     private void insert(long id, String cpf, byte[] doc, String sus, String email) throws Exception {
         try (Connection c = DriverManager.getConnection(url);
-             PreparedStatement ps = c.prepareStatement("insert into cliente values (?, ?, ?, ?, ?, null)")) {
+             PreparedStatement ps = c.prepareStatement("insert into cliente (id, cpf, doc, sus, email) values (?, ?, ?, ?, ?)")) {
             ps.setLong(1, id);
             ps.setString(2, cpf);
             ps.setBytes(3, doc);
@@ -150,6 +150,38 @@ class ColumnMigratorTest {
         assertThat(result.updated()).isEqualTo(2);
         assertThat(column("email_bidx", 1))
                 .isEqualTo(new BlindIndexer(v2).index("Cliente.email", "maria@x.com", Normalize.LOWER_TRIM));
+    }
+
+    @Test
+    void reindexSearchRecomputesTokensIncludingTenantRows() throws Exception {
+        try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement()) {
+            s.execute("alter table cliente add column tenant varchar(64)");
+            s.execute("alter table cliente add column email_search varchar(2048)");
+        }
+        var store = new JdbcSubjectKeyStore(connections(), "cripta_tenant_key");
+        store.createTableIfMissing();
+        TenantCipher tenants = new TenantCipher(v1, store);
+        insert(1, null, null, null, new FieldCipher(v1).encrypt("Maria da Silva", "Cliente.email"));
+        insert(2, null, null, null, tenants.encrypt("acme", "João Souza", "Cliente.email"));
+        insert(3, null, null, null, null);
+        try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement()) {
+            s.execute("update cliente set tenant = 'acme' where id = 2");
+        }
+        StaticKeyProvider v2 = rotated(v1);
+        var spec = new ColumnMigrator.SearchReindexSpec("cliente", "id", "email", "Cliente.email", "email_search",
+                "Cliente.email");
+
+        assertThatThrownBy(() -> migrator(v2, 10).reindexSearch(spec)).isInstanceOf(CriptaException.class)
+                .hasMessageContaining("tenant key");
+        var result = migrator(v2, 1).reindexSearch(spec, "tenant", new TenantCipher(v2, store));
+
+        assertThat(result.updated()).isEqualTo(2);
+        BlindIndexer indexer = new BlindIndexer(v2);
+        assertThat(column("email_search", 1)).isEqualTo(indexer.searchTokens("Cliente.email", "Maria da Silva",
+                SearchKind.WORD_PREFIXES, Normalize.FOLD, 3, 8, 8));
+        assertThat(column("email_search", 2)).isEqualTo(indexer.searchTokens("Cliente.email", "João Souza",
+                SearchKind.WORD_PREFIXES, Normalize.FOLD, 3, 8, 8));
+        assertThat(column("email_search", 3)).isNull();
     }
 
     /** A row the application changes between the job's read and write must not be overwritten. */

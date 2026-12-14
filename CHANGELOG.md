@@ -1,0 +1,60 @@
+# Changelog
+
+From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
+
+## 1.0.0 — 2026-12-13
+
+- **Search reindex:** `ColumnMigrator.reindexSearch` and `cripta reindex-search` recompute `@SearchIndex` columns after rotating the MAC keyset. `reindex` and `reindex-search` take `--tenant-column` for values under tenant keys.
+- **Spring Data JDBC:** `@Encrypted` also works in embedded objects, child entities, and lists, sets and maps of them.
+- **API:** `CriptaObservers` and `KeyWrapStatus` are now stable. Javadoc is checked on every release build.
+- **Builds:** GitHub Actions CI runs the full build, Docker tests included. A manual workflow uploads to Maven Central.
+
+## 0.9.0
+
+- **Security review:**
+  - Argon2 hashes with huge costs are rejected before they are parsed.
+  - Subject ids are left out of exception messages.
+  - Owner ids reject control characters.
+  - Second-level cache entries use their own context.
+  - New `cripta.tenants.strict`.
+- **Tests:** jqwik property tests and fuzzing of every format; compatibility vectors that freeze stored formats.
+- **API markers:** `@Experimental` and `@Internal`.
+- **New module:** `cripta-spring-data-jdbc`.
+- **Docs:** the `docs/` site.
+
+## 0.8.0
+
+- **Search:** `@SearchIndex`, prefix and word search on encrypted fields.
+- **Tenant keys:** rotate one tenant's key; re-wrap tenant and subject keys after an AEAD rotation.
+- **Audit:** `CriptaAudit`.
+- **New module:** `cripta-benchmarks` (JMH).
+
+## 0.7.0
+
+- **Tenants:** one key per tenant.
+- **Complex types:** `@Encrypted` records, lists and maps, stored as encrypted JSON.
+- **Maven Central prep:** groupId `io.github.remix-pc`.
+
+## 0.6.0
+
+- **Operations:** `/actuator/cripta` shows rotation status and runs background re-encryption; Micrometer metrics.
+- **New module:** `cripta-jackson2`.
+- **Breaking:** `@JsonEncrypted` moved to `io.github.remixpc.cripta`.
+
+## 0.5.0
+
+- **New module:** `cripta-jackson` (`@JsonEncrypted`).
+- **Spring Data:** derived queries such as `findByEmail` run on blind indexes.
+
+## 0.4.0
+
+- **Row binding:** `@RowTag` binds values to their row.
+- **KMS:** Azure Key Vault.
+
+## 0.1.0 to 0.3.0
+
+- **Core:** `FieldCipher`, `@Encrypted`, `@BlindIndex`, deterministic mode, `PasswordHasher` (Argon2id), `StreamCipher`, `TokenService` and `Masker`.
+- **Spring Boot starter.**
+- **CLI:** `keygen`, `rotate`, `reencrypt`, `reindex`.
+- **KMS modules:** AWS, GCP, Vault.
+- **LGPD:** `SubjectCipher`, crypto-shredding.

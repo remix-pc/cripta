@@ -43,7 +43,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 | Master key in a KMS | `cripta-kms-aws`, `-gcp`, `-azure`, `-vault` | the KMS key never leaves the KMS |
 | Operations | `/actuator/cripta`, Micrometer | rotation status per column, background re-encryption, `cripta.operations` metrics |
 | Logs | `Masker` | `***.***.***-09`, `m***@gmail.com` |
-| Without JPA | `cripta-spring-data-jdbc` | `@Encrypted` on Spring Data JDBC entities and records; same column format |
+| Without JPA | `cripta-spring-data-jdbc` | `@Encrypted` on Spring Data JDBC aggregates, nested objects included; same column format |
 
 ## Use (Spring Boot 4, Hibernate 7.4, Java 21)
 
@@ -51,7 +51,7 @@ interface ClienteRepository extends JpaRepository<Cliente, Long> {
 <dependency>
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-spring-boot-starter</artifactId>
-  <version>0.9.0-SNAPSHOT</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 
@@ -165,7 +165,7 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 ## Limits
 
 - **Randomized fields can't be searched with `where`.** Use a blind index or deterministic mode for that. Both reveal which rows hold equal values, so don't use them on low-cardinality fields like sex, state or yes/no.
-- **Rotating the DAEAD or MAC keyset needs a reindex.** Old data keeps decrypting, but deterministic values and blind indexes must be recomputed, or equality lookups stop finding old rows. Rotating AEAD and STREAMING needs no reindex.
+- **Rotating the DAEAD or MAC keyset needs a reindex.** Old data keeps decrypting, but deterministic values and blind indexes must be recomputed (`cripta reindex`, `cripta reindex-search`), or equality lookups stop finding old rows. Rotating AEAD and STREAMING needs no reindex.
 - **Use `@DynamicUpdate` on entities with encrypted fields.** Without it, every update rewrites unchanged encrypted columns with fresh ciphertext.
 - **Text columns grow.** Plan for about `4/3 × (bytes + 33) + 9` characters; the default column length is 1024.
 - **Protects against** leaked dumps and backups, SQL injection reads and curious DBAs.
@@ -173,7 +173,7 @@ With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in
 
 ## Security and stability
 
-0.9 was a security review: every parser is fuzzed with jqwik, and stored formats are frozen by compatibility tests that read values written by 0.9 with fixed keys. Features marked `@Experimental` (search indexes, audit, the actuator response) may still change in minor releases. See the [docs](docs/index.md): threat model, recipes, [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md). **Upgrading from 0.8: clear the second-level cache**, because cache entries now use their own context.
+From 1.0, cripta follows semantic versioning, and stored formats are frozen by compatibility tests that read values written with fixed keys. Every parser is fuzzed with jqwik. Features marked `@Experimental` (search indexes, audit, the actuator response) may still change in minor releases. See the [docs](https://remix-pc.github.io/cripta/): threat model, recipes, [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md). **Upgrading from 0.8 or older: clear the second-level cache**, because cache entries now use their own context. Changes per version are in the [changelog](CHANGELOG.md).
 
 
 ## Performance
@@ -206,7 +206,9 @@ Apache-2.0
 ./mvnw verify   # needs Docker for the Postgres end-to-end tests
 ```
 
-## Roadmap
+CI runs the same build on every push (`.github/workflows/ci.yml`).
 
-- Maven Central: the POMs are ready (groupId `io.github.remix-pc`, sources, javadoc, signing). To publish, verify the `io.github.remix-pc` namespace on central.sonatype.com, put the Portal token in `~/.m2/settings.xml` as server `central`, then run `./mvnw -P release deploy`. `cripta-sample` is never published.
+## Status
+
+- **Maven Central:** not published yet. Until then, build it with `./mvnw install`. To publish, follow [docs/publishing.md](docs/publishing.md).
 - Not tested against the real cloud: the GCP module is checked only for discovery and URI validation, because there is no Cloud KMS emulator. The Azure module runs against the Lowkey Vault emulator; `DefaultAzureCredential` itself is not exercised.

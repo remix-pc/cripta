@@ -12,3 +12,4 @@ Field-level encryption for Java, JPA and Spring Boot, built on Google Tink. Encr
 - [Threat model](threat-model.md): what cripta protects against, and what it doesn't.
 - [API stability](stability.md): what is frozen for 1.0.
 - [Migrating to 1.0](migration.md)
+- [Publishing to Maven Central](publishing.md)

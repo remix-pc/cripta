@@ -56,10 +56,10 @@ class CriptaCliTest {
         String url = "jdbc:h2:mem:cli;DB_CLOSE_DELAY=-1";
         FieldCipher v1 = new FieldCipher(EnvKeyProvider.from(env));
         try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement()) {
-            s.execute("create table cliente (id int primary key, cpf varchar(1024), email varchar(1024), email_bidx varchar(64))");
+            s.execute("create table cliente (id int primary key, cpf varchar(1024), email varchar(1024), email_bidx varchar(64), email_search varchar(2048))");
             s.execute("insert into cliente values (1, '" + v1.encrypt("111", "Cliente.cpf") + "', '"
-                    + v1.encrypt("Ana@X.com", "Cliente.email") + "', null)");
-            s.execute("insert into cliente values (2, '222.333', null, null)");
+                    + v1.encrypt("Ana@X.com", "Cliente.email") + "', null, null)");
+            s.execute("insert into cliente values (2, '222.333', null, null, null)");
         }
 
         out.getBuffer().setLength(0);
@@ -77,10 +77,15 @@ class CriptaCliTest {
         assertThat(run("reindex", "--jdbc-url", url, "--table", "cliente", "--source", "email",
                 "--source-context", "Cliente.email", "--index", "email_bidx", "--index-name", "Cliente.email",
                 "--normalize", "LOWER_TRIM")).isZero();
+        assertThat(run("reindex-search", "--jdbc-url", url, "--table", "cliente", "--source", "email",
+                "--source-context", "Cliente.email", "--index", "email_search", "--index-name", "Cliente.email"))
+                .isZero();
 
         try (Connection c = DriverManager.getConnection(url); Statement s = c.createStatement();
-             ResultSet rs = s.executeQuery("select cpf, email_bidx from cliente order by id")) {
+             ResultSet rs = s.executeQuery("select cpf, email_bidx, email_search from cliente order by id")) {
             rs.next();
+            assertThat(rs.getString(3)).isEqualTo(new BlindIndexer(EnvKeyProvider.from(env)).searchTokens(
+                    "Cliente.email", "Ana@X.com", io.github.remixpc.cripta.SearchKind.WORD_PREFIXES, Normalize.FOLD, 3, 8, 8));
             assertThat(v2.usesPrimaryKey(rs.getString(1))).isTrue();
             assertThat(v2.decrypt(rs.getString(1), "Cliente.cpf")).isEqualTo("111");
             assertThat(rs.getString(2)).isEqualTo(new BlindIndexer(EnvKeyProvider.from(env))

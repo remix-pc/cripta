@@ -10,6 +10,7 @@ import jakarta.persistence.PreUpdate;
  * is missing.
  */
 public class CriptaListener {
+    /** Computes indexes and row tags before the entity is written. */
     @PrePersist
     @PreUpdate
     public void beforeWrite(Object entity) {
@@ -18,6 +19,7 @@ public class CriptaListener {
         RowTags.refresh(entity);
     }
 
+    /** Checks row tags after the entity is loaded. */
     @PostLoad
     public void afterLoad(Object entity) {
         RowTags.verify(entity);

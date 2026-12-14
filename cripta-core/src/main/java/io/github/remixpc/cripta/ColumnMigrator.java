@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
  *       a column that already has data.</li>
  *   <li>{@link #reindex}: recomputes a blind index column from its encrypted source (after rotating the MAC keyset
  *       or adding an index to existing data).</li>
+ *   <li>{@link #reindexSearch}: recomputes a search index column (for {@code @SearchIndex}), for the same reasons.</li>
  * </ul>
  * Rows are read in id order and committed per batch, so a job can be stopped and run again.
  */
@@ -27,6 +28,7 @@ public final class ColumnMigrator {
         Connection get() throws SQLException;
     }
 
+    /** How the source column is encrypted: {@code @Encrypted} or {@code @Encrypted(mode = DETERMINISTIC)}. */
     public enum Mode { RANDOMIZED, DETERMINISTIC }
 
     /**
@@ -97,6 +99,31 @@ public final class ColumnMigrator {
             Objects.requireNonNull(sourceContext, "sourceContext");
             Objects.requireNonNull(indexName, "indexName");
             Objects.requireNonNull(normalize, "normalize");
+        }
+    }
+
+    /**
+     * What {@link #reindexSearch} recomputes. The settings must match the {@code @SearchIndex} annotation.
+     *
+     * @param indexName index name, {@code "SimpleEntityName.of"} unless set on {@code @SearchIndex}
+     */
+    @Experimental
+    public record SearchReindexSpec(String table, String idColumn, String sourceColumn, String sourceContext,
+                                    Mode sourceMode, String indexColumn, String indexName, SearchKind kind,
+                                    Normalize normalize, int minLength, int maxLength, int bytes) {
+        public SearchReindexSpec {
+            identifiers(table, idColumn, sourceColumn, indexColumn);
+            Objects.requireNonNull(sourceContext, "sourceContext");
+            Objects.requireNonNull(indexName, "indexName");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(normalize, "normalize");
+        }
+
+        /** With the {@code @SearchIndex} defaults: word prefixes, FOLD, 3 to 8 characters, 8-byte tokens. */
+        public SearchReindexSpec(String table, String idColumn, String sourceColumn, String sourceContext,
+                                 String indexColumn, String indexName) {
+            this(table, idColumn, sourceColumn, sourceContext, Mode.RANDOMIZED, indexColumn, indexName,
+                    SearchKind.WORD_PREFIXES, Normalize.FOLD, 3, 8, 8);
         }
     }
 
@@ -213,14 +240,60 @@ public final class ColumnMigrator {
     }
 
     public Result reindex(ReindexSpec spec) throws SQLException {
+        return reindex(spec, null, null);
+    }
+
+    /**
+     * Like {@link #reindex(ReindexSpec)}, for tables where some source values are under tenant keys: the tenant of
+     * each row is read from {@code tenantColumn}.
+     */
+    public Result reindex(ReindexSpec spec, String tenantColumn, TenantCipher tenants) throws SQLException {
         require(blindIndexer, "MAC");
-        require(spec.sourceMode() == Mode.DETERMINISTIC ? deterministicCipher : fieldCipher,
-                spec.sourceMode() == Mode.DETERMINISTIC ? "DAEAD" : "AEAD");
-        return run(spec.table(), spec.idColumn(), spec.sourceColumn(), spec.indexColumn(), false, (id, value) -> {
-            String plain = spec.sourceMode() == Mode.DETERMINISTIC
-                    ? deterministicCipher.decrypt((String) value, spec.sourceContext())
-                    : fieldCipher.decrypt((String) value, spec.sourceContext());
-            return blindIndexer.index(spec.indexName(), plain, spec.normalize(), spec.bytes());
+        return reindexRows(spec.table(), spec.idColumn(), spec.sourceColumn(), spec.sourceContext(),
+                spec.sourceMode(), spec.indexColumn(), tenantColumn, tenants,
+                plain -> blindIndexer.index(spec.indexName(), plain, spec.normalize(), spec.bytes()));
+    }
+
+    /** Recomputes the tokens of a {@code @SearchIndex} column from its encrypted source. Null sources are skipped. */
+    @Experimental
+    public Result reindexSearch(SearchReindexSpec spec) throws SQLException {
+        return reindexSearch(spec, null, null);
+    }
+
+    /** Like {@link #reindexSearch(SearchReindexSpec)}, reading each row's tenant from {@code tenantColumn}. */
+    @Experimental
+    public Result reindexSearch(SearchReindexSpec spec, String tenantColumn, TenantCipher tenants) throws SQLException {
+        require(blindIndexer, "MAC");
+        return reindexRows(spec.table(), spec.idColumn(), spec.sourceColumn(), spec.sourceContext(),
+                spec.sourceMode(), spec.indexColumn(), tenantColumn, tenants,
+                plain -> blindIndexer.searchTokens(spec.indexName(), plain, spec.kind(), spec.normalize(),
+                        spec.minLength(), spec.maxLength(), spec.bytes()));
+    }
+
+    private Result reindexRows(String table, String idColumn, String sourceColumn, String sourceContext,
+                               Mode sourceMode, String indexColumn, String tenantColumn, TenantCipher tenants,
+                               java.util.function.Function<String, String> index) throws SQLException {
+        require(sourceMode == Mode.DETERMINISTIC ? deterministicCipher : fieldCipher,
+                sourceMode == Mode.DETERMINISTIC ? "DAEAD" : "AEAD");
+        if (tenantColumn != null) {
+            identifiers(tenantColumn);
+            Objects.requireNonNull(tenants, "tenants");
+        }
+        return run(table, idColumn, sourceColumn, indexColumn, false, tenantColumn, null, (id, value, tenant) -> {
+            String stored = (String) value;
+            String plain;
+            if (TenantCipher.isTenantValue(stored)) {
+                if (tenants == null || tenant == null) {
+                    throw new CriptaException("Row " + idColumn + "=" + id + " in " + table + "." + sourceColumn
+                            + " is under a tenant key: pass the tenant column");
+                }
+                plain = tenants.decrypt(tenant, stored, sourceContext);
+            } else if (sourceMode == Mode.DETERMINISTIC) {
+                plain = deterministicCipher.decrypt(stored, sourceContext);
+            } else {
+                plain = fieldCipher.decrypt(stored, sourceContext);
+            }
+            return index.apply(plain);
         }, BatchListener.NONE);
     }
 

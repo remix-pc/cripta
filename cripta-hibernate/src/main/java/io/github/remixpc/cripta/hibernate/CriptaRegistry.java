@@ -24,18 +24,22 @@ public final class CriptaRegistry {
     private CriptaRegistry() {
     }
 
+    /** Sets the cipher used by {@code @Encrypted}. The Spring Boot starter calls this. */
     public static void register(FieldCipher cipher) {
         fieldCipher = cipher;
     }
 
+    /** Sets the cipher used by {@code @Encrypted(mode = DETERMINISTIC)}. */
     public static void register(DeterministicCipher cipher) {
         deterministicCipher = cipher;
     }
 
+    /** Sets the indexer used by {@code @BlindIndex} and {@code @SearchIndex}. */
     public static void register(BlindIndexer indexer) {
         blindIndexer = indexer;
     }
 
+    /** Sets the tagger used by {@code @RowTag}. */
     public static void register(RowTagger tagger) {
         rowTagger = tagger;
     }

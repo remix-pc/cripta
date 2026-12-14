@@ -22,6 +22,7 @@ public final class BlindIndexer {
 
     private final Mac mac;
 
+    /** Uses the MAC keyset of {@code keys}. */
     public BlindIndexer(KeyProvider keys) {
         this.mac = Primitives.get(keys, Purpose.MAC, Mac.class);
     }

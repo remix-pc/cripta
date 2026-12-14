@@ -15,6 +15,7 @@ import org.springframework.data.relational.core.mapping.event.BeforeConvertCallb
 @ConditionalOnClass(BeforeConvertCallback.class)
 @ConditionalOnBean(FieldCipher.class)
 public class CriptaJdbcAutoConfiguration {
+    /** The callbacks, with tenant keys when a {@link TenantCipher} bean exists. */
     @Bean
     @ConditionalOnMissingBean
     public CriptaJdbcCallbacks criptaJdbcCallbacks(FieldCipher fields, ObjectProvider<TenantCipher> tenants) {

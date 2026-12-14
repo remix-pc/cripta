@@ -12,23 +12,36 @@ import org.springframework.objenesis.SpringObjenesis;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Encrypts {@link Encrypted} fields on save and decrypts them on load, for Spring Data JDBC.
+ * Encrypts {@link Encrypted} fields on save and decrypts them on load, for Spring Data JDBC: in the aggregate root and
+ * in the objects it holds (embedded objects, referenced entities, and lists, sets and maps of them).
  *
- * <p>The object passed to {@code save} is never changed to ciphertext: a copy is encrypted and written, then the
- * columns Spring Data set on the copy (id, version) are copied back, so {@code repo.save(e); e.getId()} still works
- * and a failed save leaves the object as it was.
+ * <p>The object passed to {@code save} never holds ciphertext: an encrypted copy is written, then the fields of the
+ * saved copy (decrypted, with the ids Spring Data set) are copied back. So {@code repo.save(e); e.getId()} works, a
+ * failed save leaves the object as it was, and nested objects are replaced by equal ones that carry their ids.
  */
 public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>, AfterSaveCallback<Object>,
         AfterConvertCallback<Object>, Ordered {
-    private record Binding(Field field, String context, boolean binary) {
+    /** How to handle one field of a class. */
+    private record Plan(Field field, String context, boolean binary, boolean encrypted) {
     }
 
     private static final SpringObjenesis OBJENESIS = new SpringObjenesis();
@@ -37,8 +50,11 @@ public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>,
 
     private final FieldCipher fields;
     private final TenantCipher tenants;
-    private final Map<Class<?>, List<Binding>> bindings = new ConcurrentHashMap<>();
+    /** Per class: the fields to encrypt or to walk into. Empty when nothing below the class is encrypted. */
+    private final Map<Class<?>, List<Plan>> plans = new ConcurrentHashMap<>();
 
+    /** @param tenants null unless tenant keys are enabled */
+    /** Creates the callbacks; {@code tenants} is null unless tenant keys are enabled. */
     public CriptaJdbcCallbacks(FieldCipher fields, TenantCipher tenants) {
         this.fields = fields;
         this.tenants = tenants;
@@ -52,16 +68,10 @@ public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>,
 
     @Override
     public Object onBeforeConvert(Object aggregate) {
-        List<Binding> list = bindings(aggregate.getClass());
-        if (list.isEmpty()) {
+        if (plan(aggregate.getClass()).isEmpty()) {
             return aggregate;
         }
-        Map<Field, Object> encrypted = new java.util.HashMap<>();
-        for (Binding b : list) {
-            Object value = get(b, aggregate);
-            encrypted.put(b.field(), value == null ? null : encrypt(b, value));
-        }
-        Object copy = copy(aggregate, encrypted);
+        Object copy = convert(aggregate, true);
         IdentityHashMap<Object, Object> originals = ORIGINALS.get();
         if (originals.size() > 1000) {
             originals.clear(); // saves that failed never reached onAfterSave
@@ -73,59 +83,81 @@ public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>,
     @Override
     public Object onAfterSave(Object aggregate) {
         Object original = ORIGINALS.get().remove(aggregate);
-        if (original != null && !aggregate.getClass().isRecord()) {
-            List<Field> encryptedFields = bindings(aggregate.getClass()).stream().map(Binding::field).toList();
-            for (Field f : instanceFields(aggregate.getClass())) {
-                if (!encryptedFields.contains(f)) {
-                    set(f, original, read(f, aggregate)); // id, version and anything else Spring Data set
-                }
-            }
-            return original;
+        Object plain = onAfterConvert(aggregate);
+        if (original == null || original.getClass().isRecord() || original.getClass() != plain.getClass()) {
+            return plain;
         }
-        return onAfterConvert(aggregate);
+        for (Field f : instanceFields(original.getClass())) {
+            set(f, original, read(f, plain));
+        }
+        return original;
     }
 
     @Override
     public Object onAfterConvert(Object aggregate) {
-        List<Binding> list = bindings(aggregate.getClass());
-        if (list.isEmpty()) {
-            return aggregate;
-        }
-        Map<Field, Object> plain = new java.util.HashMap<>();
-        for (Binding b : list) {
-            Object value = get(b, aggregate);
-            plain.put(b.field(), value == null ? null : decrypt(b, value));
-        }
-        if (aggregate.getClass().isRecord()) {
-            return copy(aggregate, plain);
-        }
-        plain.forEach((f, v) -> set(f, aggregate, v)); // a freshly loaded instance: safe to change
-        return aggregate;
+        return plan(aggregate.getClass()).isEmpty() ? aggregate : convert(aggregate, false);
     }
 
-    private Object encrypt(Binding b, Object value) {
+    /** A copy of {@code value} with every {@code @Encrypted} field below it encrypted or decrypted. */
+    private Object convert(Object value, boolean encrypt) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Collection<?> c) {
+            Collection<Object> result = c instanceof SortedSet<?> s ? new TreeSet<>(cast(s.comparator()))
+                    : c instanceof Set<?> ? new LinkedHashSet<>() : new ArrayList<>(c.size());
+            for (Object element : c) {
+                result.add(convert(element, encrypt));
+            }
+            return result;
+        }
+        if (value instanceof Map<?, ?> m) {
+            Map<Object, Object> result = m instanceof SortedMap<?, ?> s ? new TreeMap<>(cast(s.comparator()))
+                    : new LinkedHashMap<>();
+            m.forEach((k, v) -> result.put(k, convert(v, encrypt)));
+            return result;
+        }
+        List<Plan> plan = plan(value.getClass());
+        if (plan.isEmpty()) {
+            return value;
+        }
+        Map<Field, Object> replaced = new java.util.HashMap<>();
+        for (Plan p : plan) {
+            Object v = read(p.field(), value);
+            replaced.put(p.field(), !p.encrypted() ? convert(v, encrypt) : v == null ? null
+                    : encrypt ? encrypt(p, v) : decrypt(p, v));
+        }
+        return copy(value, replaced);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> java.util.Comparator<T> cast(java.util.Comparator<?> comparator) {
+        return (java.util.Comparator<T>) comparator;
+    }
+
+    private Object encrypt(Plan p, Object value) {
         String tenant = tenants == null ? null : CriptaTenant.current();
         if (tenants != null && tenant == null) {
-            throw new CriptaException("No current tenant for " + b.context() + ". Use CriptaTenant.run(...) or a "
+            throw new CriptaException("No current tenant for " + p.context() + ". Use CriptaTenant.run(...) or a "
                     + "TenantResolver bean.");
         }
-        if (b.binary()) {
-            return tenant != null ? tenants.encryptBytes(tenant, (byte[]) value, b.context())
-                    : fields.encryptBytes((byte[]) value, b.context());
+        if (p.binary()) {
+            return tenant != null ? tenants.encryptBytes(tenant, (byte[]) value, p.context())
+                    : fields.encryptBytes((byte[]) value, p.context());
         }
-        return tenant != null ? tenants.encrypt(tenant, (String) value, b.context())
-                : fields.encrypt((String) value, b.context());
+        return tenant != null ? tenants.encrypt(tenant, (String) value, p.context())
+                : fields.encrypt((String) value, p.context());
     }
 
-    private Object decrypt(Binding b, Object value) {
-        if (b.binary()) {
+    private Object decrypt(Plan p, Object value) {
+        if (p.binary()) {
             byte[] bytes = (byte[]) value;
-            return TenantCipher.isTenantValue(bytes) ? requireTenants().decryptBytes(requireTenant(), bytes, b.context())
-                    : fields.decryptBytes(bytes, b.context());
+            return TenantCipher.isTenantValue(bytes) ? requireTenants().decryptBytes(requireTenant(), bytes, p.context())
+                    : fields.decryptBytes(bytes, p.context());
         }
         String text = (String) value;
-        return TenantCipher.isTenantValue(text) ? requireTenants().decrypt(requireTenant(), text, b.context())
-                : fields.decrypt(text, b.context());
+        return TenantCipher.isTenantValue(text) ? requireTenants().decrypt(requireTenant(), text, p.context())
+                : fields.decrypt(text, p.context());
     }
 
     private TenantCipher requireTenants() {
@@ -171,24 +203,57 @@ public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>,
         }
     }
 
-    private List<Binding> bindings(Class<?> type) {
-        return bindings.computeIfAbsent(type, t -> {
-            List<Binding> result = new ArrayList<>();
-            for (Field f : instanceFields(t)) {
-                Encrypted a = f.getAnnotation(Encrypted.class);
-                if (a == null) {
-                    continue;
-                }
+    private List<Plan> plan(Class<?> type) {
+        List<Plan> cached = plans.get(type);
+        if (cached != null) {
+            return cached;
+        }
+        List<Plan> result = buildPlan(type, new HashSet<>());
+        plans.put(type, result);
+        return result;
+    }
+
+    private List<Plan> buildPlan(Class<?> type, Set<Class<?>> visiting) {
+        if (!walkable(type) || !visiting.add(type)) {
+            return List.of();
+        }
+        List<Plan> result = new ArrayList<>();
+        for (Field f : instanceFields(type)) {
+            Encrypted a = f.getAnnotation(Encrypted.class);
+            if (a != null) {
                 if (f.getType() != String.class && f.getType() != byte[].class) {
                     throw new CriptaException("@Encrypted (Spring Data JDBC) supports String and byte[] only: "
-                            + t.getName() + "." + f.getName());
+                            + type.getName() + "." + f.getName() + ". Store other types as text, see the docs.");
                 }
                 String context = a.context().isBlank() ? f.getDeclaringClass().getSimpleName() + "." + f.getName()
                         : a.context();
-                result.add(new Binding(f, context, f.getType() == byte[].class));
+                result.add(new Plan(f, context, f.getType() == byte[].class, true));
+            } else if (holdsEncrypted(f.getGenericType(), visiting)) {
+                result.add(new Plan(f, null, false, false));
             }
-            return List.copyOf(result);
-        });
+        }
+        visiting.remove(type);
+        return List.copyOf(result);
+    }
+
+    /** Whether values of this declared type can hold {@code @Encrypted} fields: user classes, or collections of them. */
+    private boolean holdsEncrypted(Type type, Set<Class<?>> visiting) {
+        if (type instanceof ParameterizedType p && p.getRawType() instanceof Class<?> raw) {
+            if (Collection.class.isAssignableFrom(raw)) {
+                return holdsEncrypted(p.getActualTypeArguments()[0], visiting);
+            }
+            if (Map.class.isAssignableFrom(raw)) {
+                return holdsEncrypted(p.getActualTypeArguments()[1], visiting);
+            }
+            return holdsEncrypted(raw, visiting);
+        }
+        return type instanceof Class<?> c && !buildPlan(c, visiting).isEmpty();
+    }
+
+    private static boolean walkable(Class<?> type) {
+        String name = type.getName();
+        return !type.isPrimitive() && !type.isArray() && !type.isEnum() && !type.isInterface()
+                && !name.startsWith("java.") && !name.startsWith("javax.") && !name.startsWith("jdk.");
     }
 
     private static List<Field> instanceFields(Class<?> type) {
@@ -202,10 +267,6 @@ public final class CriptaJdbcCallbacks implements BeforeConvertCallback<Object>,
             }
         }
         return result;
-    }
-
-    private static Object get(Binding b, Object target) {
-        return read(b.field(), target);
     }
 
     private static Object read(Field f, Object target) {

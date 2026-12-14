@@ -32,6 +32,8 @@ public @interface SearchIndex {
     /** Name of the field (in the same entity) whose value is indexed. */
     String of();
 
+    /** What can be searched: word prefixes (default), whole words, or prefixes of the whole value. */
+    /** What can be searched. Defaults to prefixes of each word. */
     SearchKind kind() default SearchKind.WORD_PREFIXES;
 
     /** Applied to the value and to queries. FOLD ignores case, accents and extra spaces. */

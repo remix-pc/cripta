@@ -13,6 +13,9 @@ import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.MasterKey;
 import io.github.remixpc.cripta.Normalize;
 import io.github.remixpc.cripta.Purpose;
+import io.github.remixpc.cripta.SearchKind;
+import io.github.remixpc.cripta.TenantCipher;
+import io.github.remixpc.cripta.JdbcSubjectKeyStore;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -31,8 +34,9 @@ import java.util.concurrent.Callable;
  * {@code CRIPTA_KMS_URI}, and {@code CRIPTA_<PURPOSE>_KEYSET}. The database password comes from
  * {@code CRIPTA_DB_PASSWORD}, never from the command line (it would end up in shell history).
  */
-@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 0.9.0",
-        subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class})
+@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 1.0.0",
+        subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class,
+                CriptaCli.ReindexSearch.class})
 public final class CriptaCli {
     /** Environment; replaceable in tests. */
     static Map<String, String> env = System.getenv();
@@ -100,7 +104,7 @@ public final class CriptaCli {
             KeysetHandle rotated = Keysets.rotate(Keysets.fromJson(json, purpose, master, false), purpose);
             spec.commandLine().getOut().println(purpose.envName() + "=" + Keysets.toEncryptedJson(rotated, master, purpose));
             spec.commandLine().getErr().println("Deploy the new keyset, then run reencrypt"
-                    + (purpose == Purpose.MAC ? "/reindex" : "") + " for each column.");
+                    + (purpose == Purpose.MAC ? "/reindex/reindex-search" : "") + " for each column.");
             return 0;
         }
     }
@@ -111,6 +115,16 @@ public final class CriptaCli {
         @Option(names = "--table", required = true) String table;
         @Option(names = "--id", defaultValue = "id", description = "Primary key column (default: ${DEFAULT-VALUE})") String id;
         @Option(names = "--batch", defaultValue = "500") int batch;
+        @Option(names = "--tenant-column", description = "Column with each row's tenant, when values use tenant keys") String tenantColumn;
+        @Option(names = "--tenant-key-table", defaultValue = "cripta_tenant_key") String tenantKeyTable;
+
+        TenantCipher tenants() {
+            if (tenantColumn == null) {
+                return null;
+            }
+            return new TenantCipher(EnvKeyProvider.from(env), new JdbcSubjectKeyStore(
+                    () -> DriverManager.getConnection(url, user, env.get("CRIPTA_DB_PASSWORD")), tenantKeyTable));
+        }
 
         ColumnMigrator migrator() {
             KeyProvider keys = EnvKeyProvider.from(env);
@@ -157,7 +171,32 @@ public final class CriptaCli {
         public Integer call() throws Exception {
             var result = db.migrator().reindex(new ColumnMigrator.ReindexSpec(db.table, db.id, source, sourceContext,
                     deterministic ? ColumnMigrator.Mode.DETERMINISTIC : ColumnMigrator.Mode.RANDOMIZED,
-                    index, indexName, normalize, bytes));
+                    index, indexName, normalize, bytes), db.tenantColumn, db.tenants());
+            spec.commandLine().getOut().printf("%s.%s: %d rows reindexed%n", db.table, index, result.updated());
+            return 0;
+        }
+    }
+
+    @Command(name = "reindex-search", description = "Recompute a @SearchIndex column from its encrypted source.")
+    static final class ReindexSearch implements Callable<Integer> {
+        @CommandLine.Spec CommandLine.Model.CommandSpec spec;
+        @CommandLine.Mixin Db db;
+        @Option(names = "--source", required = true) String source;
+        @Option(names = "--source-context", required = true, description = "e.g. Cliente.nome") String sourceContext;
+        @Option(names = "--source-deterministic") boolean deterministic;
+        @Option(names = "--index", required = true, description = "Search index column") String index;
+        @Option(names = "--index-name", required = true, description = "@SearchIndex name; default is Entity.of, e.g. Cliente.nome") String indexName;
+        @Option(names = "--kind", defaultValue = "WORD_PREFIXES") SearchKind kind;
+        @Option(names = "--normalize", defaultValue = "FOLD") Normalize normalize;
+        @Option(names = "--min-length", defaultValue = "3") int minLength;
+        @Option(names = "--max-length", defaultValue = "8") int maxLength;
+        @Option(names = "--bytes", defaultValue = "8") int bytes;
+
+        @Override
+        public Integer call() throws Exception {
+            var result = db.migrator().reindexSearch(new ColumnMigrator.SearchReindexSpec(db.table, db.id, source,
+                    sourceContext, deterministic ? ColumnMigrator.Mode.DETERMINISTIC : ColumnMigrator.Mode.RANDOMIZED,
+                    index, indexName, kind, normalize, minLength, maxLength, bytes), db.tenantColumn, db.tenants());
             spec.commandLine().getOut().printf("%s.%s: %d rows reindexed%n", db.table, index, result.updated());
             return 0;
         }

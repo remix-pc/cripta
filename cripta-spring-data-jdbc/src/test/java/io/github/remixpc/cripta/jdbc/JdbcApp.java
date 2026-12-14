@@ -40,12 +40,30 @@ public class JdbcApp {
         String cpf;
         @Encrypted
         byte[] exame;
+        @org.springframework.data.relational.core.mapping.Embedded.Nullable(prefix = "end_")
+        Endereco endereco;
+        List<Contato> contatos = new java.util.ArrayList<>();
 
         public Paciente(String nome, String cpf, byte[] exame) {
             this.nome = nome;
             this.cpf = cpf;
             this.exame = exame;
         }
+    }
+
+    public static class Endereco {
+        String cidade;
+        @Encrypted
+        String rua;
+
+        public Endereco(String cidade, String rua) {
+            this.cidade = cidade;
+            this.rua = rua;
+        }
+    }
+
+    @Table("contato")
+    public record Contato(String tipo, @Encrypted String valor) {
     }
 
     @Table("nota")

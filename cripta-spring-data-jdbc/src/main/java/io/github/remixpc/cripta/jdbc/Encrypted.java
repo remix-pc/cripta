@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  * plaintext in the application. Same format as the JPA {@code @Encrypted}, so both can read the same columns.
  *
  * <ul>
- *   <li>Only top-level fields of the aggregate root are handled, not nested entities.</li>
+ *   <li>Also in embedded objects and child entities. Only {@code String} and {@code byte[]}: Spring Data JDBC converts columns to field types before cripta sees them.</li>
  *   <li>Randomized only: derived queries such as {@code findByCpf(x)} cannot match encrypted columns.</li>
  *   <li>With tenant keys ({@code cripta.tenants.enabled}), values use the tenant from {@code CriptaTenant}.</li>
  * </ul>

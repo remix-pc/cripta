@@ -13,7 +13,16 @@ class Paciente {
 - **On save:** a copy of the entity is encrypted and written. Your object never holds ciphertext, and it still receives the generated id.
 - **On load:** values are decrypted, and records are supported.
 - **Same format as JPA:** both can read the same columns.
-- **Limits:** only fields of the aggregate root are handled, and derived queries can't match encrypted columns. Tenant keys work with `CriptaTenant`.
+- **Nested objects:** fields in embedded objects, child entities, and lists, sets and maps of them are handled too. Their context is `SimpleClassName.field` of the class that declares them.
+- **Other types:** Spring Data JDBC converts each column to the field's type before any callback runs, and has no per-field converters, so only `String` and `byte[]` can be encrypted. Keep dates and numbers as text:
+
+  ```java
+  @Encrypted String nascimento;                                   // "1990-05-01", encrypted
+  LocalDate nascimento() { return nascimento == null ? null : LocalDate.parse(nascimento); }
+  ```
+
+  Use `toString()` for `LocalDate`, `Instant`, `Integer` and `Long`, and `toPlainString()` for `BigDecimal`. That is the text the JPA module encrypts, so the columns stay readable from both.
+- **Limits:** derived queries can't match encrypted columns. Tenant keys work with `CriptaTenant`.
 
 **JdbcTemplate**: call `FieldCipher` directly, with the same context you would use in JPA:
 

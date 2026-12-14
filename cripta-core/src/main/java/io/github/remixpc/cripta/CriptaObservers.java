@@ -9,7 +9,6 @@ import java.util.function.Supplier;
  * <p>Primitives: {@code field}, {@code deterministic}, {@code subject}, {@code row_tag}, {@code password},
  * {@code token}. Operations: {@code encrypt}, {@code decrypt}, {@code verify}.
  */
-@io.github.remixpc.cripta.Experimental
 public final class CriptaObservers {
     @FunctionalInterface
     public interface Observer {

@@ -40,6 +40,7 @@ public @interface Encrypted {
     /** Randomized by default. {@link Mode#DETERMINISTIC} allows {@code =} queries and unique constraints. */
     Mode mode() default Mode.RANDOMIZED;
 
+    /** Randomized (default, not searchable) or deterministic (equal values give equal ciphertext). */
     enum Mode {
         /** AES-256-GCM, a fresh random IV per write. Not searchable. The safe default. */
         RANDOMIZED,

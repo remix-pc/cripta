@@ -6,6 +6,6 @@ Tink keysets hold several keys. The primary key encrypts; all of them decrypt. R
 2. **Re-encrypt without downtime:** `POST /actuator/cripta` starts a background job. It works batch by batch, and rows the app changes in the meantime are skipped, never overwritten. The same job re-wraps tenant and subject keys with the new AEAD key.
 3. **Check:** `GET /actuator/cripta` shows `onOlderKeys` per column and `ownerKeys`. When everything is at 0, remove the old key from the keyset.
 
-**Blind indexes and deterministic values** depend on the MAC and DAEAD keys. After rotating those keysets, run `cripta reindex` (or `ColumnMigrator.reindex`), or lookups stop finding old rows. Search indexes have no batch reindex yet: their tokens use the MAC keyset too, so after rotating it old rows stop matching searches until each one is written again. If you use `@SearchIndex`, plan that rewrite before rotating MAC.
+**Blind indexes and deterministic values** depend on the MAC and DAEAD keys. After rotating those keysets, run `cripta reindex` (or `ColumnMigrator.reindex`), or lookups stop finding old rows. Search indexes use the MAC keyset too: run `cripta reindex-search` (or `ColumnMigrator.reindexSearch`) for each `@SearchIndex` column. Both commands take `--tenant-column` when some values use tenant keys.
 
 **Cached entities:** values in the second-level cache use the application AEAD key, so clear the cache after removing an old key.
