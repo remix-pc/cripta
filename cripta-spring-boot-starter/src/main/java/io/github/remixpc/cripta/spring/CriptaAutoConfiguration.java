@@ -169,8 +169,10 @@ public class CriptaAutoConfiguration {
     static class Jackson {
         @Bean
         @ConditionalOnMissingBean
-        public io.github.remixpc.cripta.jackson.CriptaJacksonModule criptaJacksonModule(FieldCipher cipher) {
-            return new io.github.remixpc.cripta.jackson.CriptaJacksonModule(cipher);
+        public io.github.remixpc.cripta.jackson.CriptaJacksonModule criptaJacksonModule(FieldCipher cipher,
+                CriptaProperties properties) {
+            return new io.github.remixpc.cripta.jackson.CriptaJacksonModule(cipher,
+                    properties.getJson().isAcceptLegacyContext());
         }
     }
 
@@ -180,8 +182,10 @@ public class CriptaAutoConfiguration {
     static class Jackson2 {
         @Bean
         @ConditionalOnMissingBean
-        public io.github.remixpc.cripta.jackson2.CriptaJackson2Module criptaJackson2Module(FieldCipher cipher) {
-            return new io.github.remixpc.cripta.jackson2.CriptaJackson2Module(cipher);
+        public io.github.remixpc.cripta.jackson2.CriptaJackson2Module criptaJackson2Module(FieldCipher cipher,
+                CriptaProperties properties) {
+            return new io.github.remixpc.cripta.jackson2.CriptaJackson2Module(cipher,
+                    properties.getJson().isAcceptLegacyContext());
         }
     }
 
@@ -246,13 +250,14 @@ public class CriptaAutoConfiguration {
         @ConditionalOnMissingBean
         @ConditionalOnBooleanProperty("cripta.tenants.enabled")
         public io.github.remixpc.cripta.TenantCipher criptaTenantCipher(DataSource dataSource, KeyProvider keys,
-                CriptaProperties properties) {
+                CriptaProperties properties, ObjectProvider<io.github.remixpc.cripta.TenantKeyPolicy> policy) {
             CriptaProperties.TenantSettings t = properties.getTenants();
             JdbcSubjectKeyStore store = new JdbcSubjectKeyStore(dataSource::getConnection, t.getTable());
             if (t.isCreateTable()) {
                 store.createTableIfMissing();
             }
-            return new io.github.remixpc.cripta.TenantCipher(keys, store, t.getCacheTtl(), Clock.systemUTC());
+            return new io.github.remixpc.cripta.TenantCipher(keys, store, t.getCacheTtl(), Clock.systemUTC(),
+                    policy.getIfAvailable(() -> io.github.remixpc.cripta.TenantKeyPolicy.ALLOW_ALL));
         }
     }
 

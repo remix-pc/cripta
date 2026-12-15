@@ -77,18 +77,43 @@ class SecurityAuditTest {
         assertThat(tenants.keyWrapStatus()).isEqualTo(new KeyWrapStatus(2, 1, 1)); // acme was re-wrapped
     }
 
-    // ---- A3: encrypting for any tenant id creates and stores a new key, with no allow-list or limit ----
+    // ---- A3 (fixed): a TenantKeyPolicy decides which tenants may get a new key ----
 
     @Test
-    void a3_anyTenantIdCreatesAKey() {
+    void a3_withoutAPolicyAnyTenantIdStillCreatesAKey() {
         MapStore store = new MapStore();
         TenantCipher tenants = new TenantCipher(TestKeys.all(), store);
 
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 20; i++) {
             tenants.encrypt("attacker-chosen-" + i, "x", "c");
         }
 
-        assertThat(store.keys).hasSize(200);
+        assertThat(store.keys).hasSize(20); // default stays TenantKeyPolicy.ALLOW_ALL, as before
+    }
+
+    @Test
+    void a3_policyRefusesKeysForUnknownTenants() {
+        MapStore store = new MapStore();
+        TenantCipher tenants = new TenantCipher(TestKeys.all(), store, Duration.ofSeconds(60), Clock.systemUTC(),
+                tenant -> tenant.equals("acme"));
+        String v = tenants.encrypt("acme", "x", "c");
+
+        assertThatThrownBy(() -> tenants.encrypt("attacker-chosen", "x", "c"))
+                .isInstanceOf(TenantCipher.TenantNotAllowedException.class)
+                .hasMessageNotContaining("attacker-chosen");
+        assertThat(store.keys).containsOnlyKeys("acme");
+        assertThat(tenants.decrypt("acme", v, "c")).isEqualTo("x");
+    }
+
+    @Test
+    void a3_policyOnlyGatesNewKeys() {
+        MapStore store = new MapStore();
+        StaticKeyProvider keys = TestKeys.all();
+        String v = new TenantCipher(keys, store).encrypt("legacy", "x", "c");
+        TenantCipher strict = new TenantCipher(keys, store, Duration.ofSeconds(60), Clock.systemUTC(), t -> false);
+
+        assertThat(strict.decrypt("legacy", v, "c")).isEqualTo("x");
+        assertThat(strict.decrypt("legacy", strict.encrypt("legacy", "y", "c"), "c")).isEqualTo("y");
     }
 
     // ---- A4: FieldCipher's associated data is not domain-separated from the owner-keyset wrapping ----

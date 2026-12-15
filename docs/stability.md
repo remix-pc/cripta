@@ -4,7 +4,7 @@ cripta follows [semantic versioning](https://semver.org) from 1.0.0: breaking ch
 
 **Stable:**
 
-- **Stored formats:** `cripta1:`, `cripta1d:`, `cripta1s:`, `cripta1t:`, the binary `0x01`/`0x02` formats, blind index values, search tokens, row tags, signed tokens and Argon2 hashes. `CompatibilityVectorsTest` keeps values written by 0.9 with fixed keys and checks that every build still reads them and computes the same indexes.
+- **Stored formats:** `cripta1:`, `cripta1d:`, `cripta1s:`, `cripta1t:`, the binary `0x01`/`0x02` formats, blind index values, search tokens, row tags, signed tokens and Argon2 hashes. `CompatibilityVectorsTest` keeps values written by 0.9 with fixed keys and checks that every build still reads them and computes the same indexes. One exception, for security: since 1.3 `@JsonEncrypted` binds values to `json:` + the context, and reads values written before only with `cripta.json.accept-legacy-context` (see [migration](migration.md)).
 - **The public API** of `cripta-core`, the annotations (`@Encrypted` for JPA and for Spring Data JDBC, `@BlindIndex`, `@RowTag`, `@JsonEncrypted`), `CriptaRegistry`, and the `cripta.*` properties.
 
 **`@Experimental`, may change in a minor release:** these features are new and still settling, and each change is listed in the release notes.

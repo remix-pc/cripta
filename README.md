@@ -70,7 +70,7 @@ java -jar cripta-cli-all.jar keygen
 # CRIPTA_STREAMING_KEYSET=...  optional: StreamCipher
 ```
 
-To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp`, `cripta-kms-azure` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...`, `azure-kv://<vault>.vault.azure.net/keys/<name>` (RSA key with wrapKey/unwrapKey) or `vault-transit://key`.
+To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp`, `cripta-kms-azure` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...`, `azure-kv://<vault>.vault.azure.net/keys/<name>` (RSA key with wrapKey/unwrapKey) or `vault-transit://key` (`VAULT_ADDR` must be `https://`, except on loopback or with `CRIPTA_VAULT_ALLOW_HTTP=true`).
 
 Set them as environment variables or as `cripta.master-key` and `cripta.keysets.<purpose>` (or `cripta.keysets.<purpose>-file`). Each keyset only turns on its own features.
 
@@ -110,7 +110,7 @@ record ClienteMessage(Long id, String nome, @JsonEncrypted String cpf, @JsonEncr
 // {"id":1,"nome":"Maria","cpf":"cripta1:AQ...","endereco":"cripta1:AU..."}
 ```
 
-Strings are encrypted as they are. Other types (numbers, dates, objects, lists) are written as JSON first. The context defaults to `SimpleClassName.property`. Reading rejects plaintext and values moved from another field. Use it on DTOs, not on entities: an entity's `@Encrypted` protects the database, and its API output stays plaintext.
+Strings are encrypted as they are. Other types (numbers, dates, objects, lists) are written as JSON first. The context is `json:` + `SimpleClassName.property` (or the annotation's `context`), so a value copied from a database column is rejected too. Reading rejects plaintext and values moved from another field. To read JSON written by 1.2 or earlier while you migrate, set `cripta.json.accept-legacy-context=true`. Use it on DTOs, not on entities: an entity's `@Encrypted` protects the database, and its API output stays plaintext.
 
 ## Rotating keys
 

@@ -28,7 +28,10 @@ import java.util.regex.Pattern;
  */
 public final class VaultKmsProvider implements KmsProvider {
     public static final String PREFIX = "vault-transit://";
-    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.-]+");
+    /** A mount or key name; "." and ".." would move the request out of /v1/&lt;mount&gt;/. */
+    private static final Pattern NAME = Pattern.compile("(?!\\.{1,2}$)[A-Za-z0-9_.-]+");
+    /** What Transit returns: vault:v&lt;version&gt;:&lt;base64&gt;. Checked before the value goes into a JSON body. */
+    private static final Pattern CIPHERTEXT = Pattern.compile("vault:v\\d{1,9}:[A-Za-z0-9+/=]+");
     private static final Pattern FIELD = Pattern.compile("\"(ciphertext|plaintext)\"\\s*:\\s*\"([^\"]+)\"");
 
     @Override
@@ -49,7 +52,42 @@ public final class VaultKmsProvider implements KmsProvider {
         if (addr == null || token == null) {
             throw new CriptaException("VAULT_ADDR and VAULT_TOKEN must be set to use " + PREFIX);
         }
-        return new TransitAead(URI.create(addr.replaceAll("/+$", "") + "/v1/" + mount + "/"), key, token);
+        URI base;
+        try {
+            base = URI.create(addr.replaceAll("/+$", "") + "/v1/" + mount + "/");
+        } catch (IllegalArgumentException e) {
+            throw new CriptaException("VAULT_ADDR is not a valid URL");
+        }
+        requireSecureTransport(base);
+        return new TransitAead(base, key, token);
+    }
+
+    /**
+     * The Vault token travels in a header, so plain http is only accepted on this machine (loopback), or when
+     * {@code CRIPTA_VAULT_ALLOW_HTTP=true} says the network is trusted.
+     */
+    private static void requireSecureTransport(URI base) {
+        String scheme = base.getScheme() == null ? "" : base.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (scheme.equals("https")) {
+            return;
+        }
+        if (!scheme.equals("http")) {
+            throw new CriptaException("VAULT_ADDR must be an https:// URL");
+        }
+        if (isLoopback(base.getHost()) || Boolean.parseBoolean(setting("CRIPTA_VAULT_ALLOW_HTTP"))) {
+            return;
+        }
+        throw new CriptaException("VAULT_ADDR uses plain http to another host, which would send the Vault token"
+                + " unencrypted. Use https://, or set CRIPTA_VAULT_ALLOW_HTTP=true on a trusted network.");
+    }
+
+    private static boolean isLoopback(String host) {
+        if (host == null) {
+            return false;
+        }
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        // Literal addresses only (no DNS lookup): 127.0.0.0/8, ::1, and the localhost name.
+        return h.equals("localhost") || h.matches("127(\\.\\d{1,3}){3}") || h.equals("[::1]") || h.equals("::1");
     }
 
     private static String setting(String name) {
@@ -79,7 +117,7 @@ public final class VaultKmsProvider implements KmsProvider {
         @Override
         public byte[] decrypt(byte[] ciphertext, byte[] associatedData) throws GeneralSecurityException {
             String ct = new String(ciphertext, StandardCharsets.UTF_8);
-            if (!ct.startsWith("vault:v")) {
+            if (!CIPHERTEXT.matcher(ct).matches()) {
                 throw new GeneralSecurityException("Not a Vault Transit ciphertext");
             }
             byte[] bound = Base64.getDecoder().decode(call("decrypt", "ciphertext", ct, "plaintext"));

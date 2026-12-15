@@ -8,6 +8,7 @@ cripta.tenants.strict=true        # once all data is under tenant keys
 Every randomized `@Encrypted` value is encrypted with the current tenant's key.
 
 - **Finding the tenant:** Hibernate's tenant (`@TenantId`) first, then a `TenantResolver` bean, then `CriptaTenant.run("acme", ...)`.
+- **Which tenants get a key:** a tenant gets its key the first time something is encrypted for it. If the tenant id can come from a request (a header, a subdomain), declare a `TenantKeyPolicy` bean, for example `tenants::existsById`, so made-up tenants get `TenantNotAllowedException` instead of a new key. Spring and Quarkus pick it up; without it every tenant is allowed. Tenants that already have a key are not affected.
 - **A forgotten filter is harmless:** a query that leaves out `where tenant = ?` fails to decrypt instead of returning another customer's data.
 - **Isolation:** a leaked tenant key exposes only that tenant. `TenantCipher.forget("acme")` erases the whole tenant at once.
 - **Rotating one tenant's key:** `POST /actuator/cripta/acme` gives the tenant a new key, then re-encrypts that tenant's rows in the background. Entities need `@TenantId` or a `@TenantColumn` field.

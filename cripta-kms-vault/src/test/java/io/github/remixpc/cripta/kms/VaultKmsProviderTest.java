@@ -26,6 +26,8 @@ class VaultKmsProviderTest {
     static void env() {
         System.setProperty("VAULT_ADDR", vault.getHttpHostAddress());
         System.setProperty("VAULT_TOKEN", "root-token");
+        // The dev container only speaks http; its host is not loopback when Docker runs elsewhere.
+        System.setProperty("CRIPTA_VAULT_ALLOW_HTTP", "true");
     }
 
     @Test

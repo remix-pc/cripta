@@ -36,10 +36,21 @@ final class Keyring {
     private final Duration cacheTtl;
     private final Clock clock;
     private final Function<String, CriptaException> missing;
+    private final java.util.function.Predicate<String> mayCreate;
+    private final Function<String, CriptaException> refused;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
     Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
             Function<String, CriptaException> missing) {
+        this(keys, store, domain, cacheTtl, clock, missing, owner -> true, missing);
+    }
+
+    /** {@code mayCreate} gates the creation of a key for an owner that has none; {@code refused} is thrown if not. */
+    Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
+            Function<String, CriptaException> missing, java.util.function.Predicate<String> mayCreate,
+            Function<String, CriptaException> refused) {
+        this.mayCreate = mayCreate;
+        this.refused = refused;
         this.keyEncryptionKey = Primitives.get(keys, Purpose.AEAD, Aead.class);
         this.keyEncryptionPrimaryId = keys.keyset(Purpose.AEAD).getPrimary().getId();
         this.store = store;
@@ -73,6 +84,9 @@ final class Keyring {
         if (json == null) {
             if (!create) {
                 throw missing.apply(owner);
+            }
+            if (!mayCreate.test(owner)) {
+                throw refused.apply(owner);
             }
             KeysetHandle fresh = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM);
             String wrapped = wrap(owner, fresh);

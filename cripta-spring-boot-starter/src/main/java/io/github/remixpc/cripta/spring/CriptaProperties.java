@@ -96,6 +96,24 @@ public class CriptaProperties {
         public void setLogger(String logger) { this.logger = logger; }
     }
 
+    private final JsonSettings json = new JsonSettings();
+
+    public JsonSettings getJson() {
+        return json;
+    }
+
+    /** {@code @JsonEncrypted} in the Jackson modules. */
+    public static class JsonSettings {
+        /**
+         * Also read values written before 1.3, whose context had no {@code json:} prefix. For migrating stored JSON
+         * (caches, queues) only: while on, a DTO accepts values of a database column with the same name.
+         */
+        private boolean acceptLegacyContext;
+
+        public boolean isAcceptLegacyContext() { return acceptLegacyContext; }
+        public void setAcceptLegacyContext(boolean acceptLegacyContext) { this.acceptLegacyContext = acceptLegacyContext; }
+    }
+
     private final TenantSettings tenants = new TenantSettings();
 
     public TenantSettings getTenants() {

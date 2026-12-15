@@ -6,12 +6,12 @@ quando o achado for corrigido; para os corrigidos, o teste afirma a correção.
 
 Testes de auditoria:
 
-- `cripta-core/src/test/java/io/github/remixpc/cripta/SecurityAuditTest.java`: A1–A9 e R1–R4 (14 testes; A1, A2 e A7 já afirmam a correção)
+- `cripta-core/src/test/java/io/github/remixpc/cripta/SecurityAuditTest.java`: A1–A9 e R1–R4 (16 testes; A1, A2, A3 e A7 afirmam a correção)
 - `cripta-hibernate/src/test/java/io/github/remixpc/cripta/hibernate/SecurityAuditHibernateTest.java`: A10 (2 testes; afirmam a mitigação)
-- `cripta-kms-vault/src/test/java/io/github/remixpc/cripta/kms/VaultSecurityAuditTest.java`: A11 (2 testes, sem Docker)
-- `cripta-jackson/src/test/java/io/github/remixpc/cripta/jackson/JacksonSecurityAuditTest.java`: A12 (2 testes)
+- `cripta-kms-vault/src/test/java/io/github/remixpc/cripta/kms/VaultSecurityAuditTest.java`: A11 (6 testes, sem Docker; afirmam a correção)
+- `cripta-jackson/src/test/java/io/github/remixpc/cripta/jackson/JacksonSecurityAuditTest.java`: A12 (4 testes; afirmam a correção, mais um em `CriptaJackson2ModuleTest`)
 
-Os 20 testes passam. **Corrigidos:** A1, A2, A7 e A10 (mitigado) — veja a seção 3.1.
+Os 28 testes passam. **Corrigidos:** A1, A2, A3, A7, A11, A12 e A10 (mitigado) — veja a seção 3.1.
 
 ## 1. Suíte existente
 
@@ -52,7 +52,7 @@ Severidade no contexto do modelo de ameaças do projeto (`docs/threat-model.md`)
 |---|---|---|---|---|
 | A1 | Média — **corrigido** | `FieldCipher.usesPrimaryKey`, `DeterministicCipher.usesPrimaryKey`, `TenantCipher.usesPrimaryKey(String)` | Um valor com prefixo válido e Base64 inválido lança `IllegalArgumentException`. O `FormatFuzzTest` não cobre esses métodos. Efeito: uma única linha corrompida faz o job de re-encriptação da coluna inteira abortar (`ColumnMigrator.reencrypt`, linhas 188/204) e o `/actuator/cripta` mostrar só `error` para a coluna. Quem escreve no banco consegue travar a rotação. | Tratar como "não está na chave primária" (retornar `false`) ou lançar `CriptaException`, e contar como linha ilegível no status. Incluir esses métodos no fuzz. |
 | A2 | Média — **corrigido** | `Keyring.wrappedWithPrimary` | Uma linha malformada em `cripta_tenant_key` / `cripta_subject_key` faz `keyWrapStatus()` e `rewrapKeys()` lançarem `IllegalArgumentException` para **todos** os donos. Depois de uma rotação AEAD, o re-wrap das chaves nunca termina, e a chave antiga não pode ser removida. | Capturar por linha, contar como "ilegível" e seguir. |
-| A3 | Média | `TenantCipher.encrypt` → `Keyring.load(create=true)` | Qualquer id de tenant cria e grava uma chave nova, sem lista permitida ou limite. Se o `TenantResolver` derivar o tenant de entrada do usuário (header, subdomínio), um atacante enche `cripta_tenant_key`. | Documentar que o tenant precisa vir de fonte confiável. Oferecer um hook opcional, como `cripta.tenants.allowed` ou um `Predicate<String>`, antes de criar chaves. |
+| A3 | Média — **corrigido** | `TenantCipher.encrypt` → `Keyring.load(create=true)` | Qualquer id de tenant cria e grava uma chave nova, sem lista permitida ou limite. Se o `TenantResolver` derivar o tenant de entrada do usuário (header, subdomínio), um atacante enche `cripta_tenant_key`. | Documentar que o tenant precisa vir de fonte confiável. Oferecer um hook opcional, como `cripta.tenants.allowed` ou um `Predicate<String>`, antes de criar chaves. |
 | A4 | Baixa (hardening) | `FieldCipher.associatedData` vs `Primitives.associatedData` | O AD do `FieldCipher` é `"cripta1|" + context`, sem domínio nem comprimento. O wrap das chaves de tenant usa `"cripta1|tenant-keyset|N:owner"` **com o mesmo keyset AEAD**. Com o contexto `tenant-keyset|4:acme`, `FieldCipher.decrypt` devolve a chave do tenant em claro. Não é explorável com os contextos padrão (`Entidade.campo` não contém `|`), mas contextos customizados (`@JsonEncrypted(context=…)`, `FieldCipher` direto) podem conter. | Rejeitar `|` em contextos do `FieldCipher`, ou migrar para um formato com domínio (novo prefixo `cripta2:`, mantendo a leitura do antigo). |
 | A5 | Baixa | `Keysets.fromJson` | O tipo e os parâmetros do keyset não são validados: AES-128-GCM é aceito como AEAD, e HMAC com tag de 16 bytes como MAC (a row tag encolhe). Contradiz "AES-256" na documentação. | Validar `getParameters()` de cada chave contra `Keysets.parametersFor(purpose)` na carga, com opção explícita para aceitar outros. |
 | A6 | Baixa (documentar) | `Keyring` (cache) | Depois de `forget(tenant)` em um nó, os outros nós continuam decifrando até o TTL do cache (60 s por padrão). | Documentar em `docs/threat-model.md` e na receita LGPD. Oferecer invalidação (evento ou TTL configurável). |
@@ -60,8 +60,8 @@ Severidade no contexto do modelo de ameaças do projeto (`docs/threat-model.md`)
 | A8 | Baixa | `TokenService.sign`, `TokenService.hash` | `null` gera `NullPointerException` em vez de `CriptaException`, o que foge ao contrato documentado. | Validar argumentos. |
 | A9 | Informativo | `RowTagger.input` | O id entra como `String.valueOf(id)`, então `1L` e `"1"` geram a mesma tag. Só importa se a mesma entidade puder ter ids de tipos diferentes, o que não ocorre em JPA. | Nenhuma ação, ou incluir o tipo do id no MAC numa versão futura. |
 | A10 | Média — **mitigado** | `EncryptedType` com `cripta.tenants.strict=false` (padrão em `CriptaProperties`) | Com chaves por tenant ligadas, um valor sob a chave da aplicação (`cripta1:`, como linhas anteriores à adoção) é aceito na linha de **qualquer** tenant. Quem escreve no banco move valores legados entre tenants sem detecção. O modo estrito bloqueia isso (testado). | Depois da migração, recomendar `strict=true` na documentação. Avisar no log, na inicialização, quando tenants estão ligados e `strict` está desligado. Considerar `strict=true` como padrão numa versão maior. |
-| A11 | Baixa | `VaultKmsProvider` | Aceita `VAULT_ADDR` com `http://`, e o token `X-Vault-Token` trafega em claro. `NAME` aceita `..`, e `vault-transit://../k` faz a requisição sair de `/v1/` (vai para `/encrypt/k`). A configuração é do operador, então o risco é baixo. | Exigir `https://`, salvo flag explícita ou host loopback. Rejeitar segmentos `.` e `..`. |
-| A12 | Baixa/Média | `CriptaJacksonModule`/`CriptaJackson2Module` (`context()`), `EncryptedType.simpleName` | O contexto padrão é `NomeSimples.propriedade`, sem pacote, e é o mesmo esquema das colunas `@Encrypted`. Um DTO chamado `Cliente` aceita valores da coluna `Cliente.cpf` de um dump. Se a API recebe esse DTO de clientes, vira um oráculo de decifração para dados vazados do banco. Dois DTOs homônimos em pacotes diferentes também aceitam os valores um do outro. | Usar um domínio próprio para JSON (ex.: `json|` + contexto) num formato novo, mantendo a leitura do antigo. Documentar que `@JsonEncrypted` não deve ser aceito de clientes não confiáveis. |
+| A11 | Baixa — **corrigido** | `VaultKmsProvider` | Aceita `VAULT_ADDR` com `http://`, e o token `X-Vault-Token` trafega em claro. `NAME` aceita `..`, e `vault-transit://../k` faz a requisição sair de `/v1/` (vai para `/encrypt/k`). A configuração é do operador, então o risco é baixo. | Exigir `https://`, salvo flag explícita ou host loopback. Rejeitar segmentos `.` e `..`. |
+| A12 | Baixa/Média — **corrigido** | `CriptaJacksonModule`/`CriptaJackson2Module` (`context()`), `EncryptedType.simpleName` | O contexto padrão é `NomeSimples.propriedade`, sem pacote, e é o mesmo esquema das colunas `@Encrypted`. Um DTO chamado `Cliente` aceita valores da coluna `Cliente.cpf` de um dump. Se a API recebe esse DTO de clientes, vira um oráculo de decifração para dados vazados do banco. Dois DTOs homônimos em pacotes diferentes também aceitam os valores um do outro. | Usar um domínio próprio para JSON (ex.: `json|` + contexto) num formato novo, mantendo a leitura do antigo. Documentar que `@JsonEncrypted` não deve ser aceito de clientes não confiáveis. |
 
 ### 3.1. Correções aplicadas
 
@@ -71,6 +71,9 @@ Severidade no contexto do modelo de ameaças do projeto (`docs/threat-model.md`)
 | A2 | `Keyring.wrappedWithPrimary` não lança mais. `rewrapAll` processa todos os donos, conta os que falharam e, no fim, lança `CriptaException` com o total (sem ids, que podem ser dados pessoais). O `CriptaRotation` já registra essa mensagem como aviso. |
 | A7 | Novo `TenantCipher.removeOlderKeys(tenant)` (irreversível, documentado em `docs/recipes/multi-tenant.md`). `JdbcSubjectKeyStore` traduz o SQLState 22001 em uma mensagem que explica o limite e o que fazer. **Não** é chamado automaticamente pelo job de rotação: valores sob chave de tenant guardados fora das colunas Hibernate conhecidas (JDBC, R2DBC, código próprio) ficariam ilegíveis. |
 | A10 | O padrão `strict=false` foi mantido, porque mudar quebraria dados legados. Com tenants ligados, ler um valor da chave da aplicação registra um aviso, uma vez por contexto, dizendo para re-encriptar e ligar o modo estrito. A documentação explica o risco. Ligar `strict=true` por padrão fica para uma versão maior. |
+| A3 | Nova interface `TenantKeyPolicy` (`mayCreateKey(tenant)`) e novo construtor de `TenantCipher` que a recebe. Spring e Quarkus usam o bean se existir; sem ele, tudo é permitido, como antes. A política só barra a **criação** de chaves: um tenant que já tem chave continua funcionando. O tenant recusado recebe `TenantNotAllowedException`, sem o id na mensagem, porque ids recusados costumam vir do atacante. |
+| A11 | `VAULT_ADDR` com `http://` só é aceito em loopback (`localhost`, `127.x`, `::1`) ou com `CRIPTA_VAULT_ALLOW_HTTP=true`. Montagem e chave rejeitam `.` e `..`. Só ciphertexts no formato `vault:vN:<base64>` vão para o corpo JSON. O teste com container (`VaultKmsProviderTest`) liga `CRIPTA_VAULT_ALLOW_HTTP`, porque o Vault de desenvolvimento só fala http e o host do Docker pode não ser loopback. |
+| A12 | Contextos JSON passam a ser `json:` + contexto, nos módulos Jackson 3 e 2 (que continuam compatíveis entre si). Valores antigos só são lidos com `acceptLegacyContext` (`cripta.json.accept-legacy-context=true` no Spring), que serve para migração. **Quebra a leitura de JSON armazenado por versões anteriores** sem essa flag; está em `docs/migration.md` e como exceção em `docs/stability.md`. A colisão entre DTOs homônimos de pacotes diferentes continua, por desenho: incluir o pacote quebraria valores ao mover classes. |
 
 ## 4. Hipóteses refutadas
 
@@ -88,7 +91,7 @@ Severidade no contexto do modelo de ameaças do projeto (`docs/threat-model.md`)
 ## 5. Próximos passos sugeridos
 
 1. ~~Corrigir A1, A2, A7 e A10~~ (feito; ver 3.1). Considerar `strict=true` como padrão na próxima versão maior.
-2. A3, A11, A12: validação e documentação.
+2. ~~A3, A11, A12~~ (feito; ver 3.1). A8: validar argumentos do `TokenService`.
 3. A4, A5: endurecimento de formato numa versão maior.
 4. Adicionar Dependabot e dependency-check ao CI.
 5. Rodar a suíte com Docker para cobrir os módulos de containers.

@@ -10,4 +10,6 @@ Stored data needs no migration: every format written since 0.1 is still read. Ch
 | ≤ 0.8 | `SubjectForgottenException` no longer puts the subject id in its message; use `subjectId()`. |
 | ≤ 0.8 | `PasswordHasher.verify` returns `false` for stored hashes costing more than 4× the current parameters. |
 | 0.9 | Nothing breaking. |
+| ≤ 1.2 | `@JsonEncrypted` values are bound to `json:` + the context, so a DTO no longer accepts values of a database column with the same name. JSON written by ≤ 1.2 and still stored (caches, queues, outbox tables) fails to decrypt: **clear it**, or set `cripta.json.accept-legacy-context=true` (or `new CriptaJacksonModule(cipher, true)`) until it has been rewritten, then turn it off. Database columns are not affected. |
+| ≤ 1.2 | `vault-transit://` refuses a plain `http://` `VAULT_ADDR` unless it is a loopback address. Use `https://`, or set `CRIPTA_VAULT_ALLOW_HTTP=true` on a trusted network. |
 | any | Turn on `cripta.tenants.strict` once all tenant data is under tenant keys. |

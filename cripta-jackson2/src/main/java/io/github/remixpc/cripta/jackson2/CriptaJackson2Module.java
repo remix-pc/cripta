@@ -28,11 +28,24 @@ import java.io.StringWriter;
  * a message written by one can be read by the other. {@code objectMapper.registerModule(new CriptaJackson2Module(cipher))}.
  */
 public final class CriptaJackson2Module extends SimpleModule {
+    /** Prefix of every JSON context; the same as {@code CriptaJacksonModule.CONTEXT_PREFIX} in cripta-jackson. */
+    public static final String CONTEXT_PREFIX = "json:";
+
     private final transient FieldCipher cipher;
+    private final boolean acceptLegacyContext;
 
     public CriptaJackson2Module(FieldCipher cipher) {
+        this(cipher, false);
+    }
+
+    /**
+     * @param acceptLegacyContext also read values written before 1.3, whose context had no {@code json:} prefix.
+     *                            For migrating stored JSON only: while on, database column values are accepted too.
+     */
+    public CriptaJackson2Module(FieldCipher cipher, boolean acceptLegacyContext) {
         super("cripta-jackson2");
         this.cipher = cipher;
+        this.acceptLegacyContext = acceptLegacyContext;
     }
 
     @Override
@@ -48,12 +61,18 @@ public final class CriptaJackson2Module extends SimpleModule {
             @Override
             public Object findDeserializer(Annotated a) {
                 return a instanceof AnnotatedMember && a.hasAnnotation(JsonEncrypted.class)
-                        ? new DecryptingDeserializer(cipher, null, null) : null;
+                        ? new DecryptingDeserializer(cipher, null, null, acceptLegacyContext) : null;
             }
         });
     }
 
+    /** The context values of this property are bound to: {@code json:} + the annotation's or the default one. */
     static String context(BeanProperty property) {
+        return CONTEXT_PREFIX + legacyContext(property);
+    }
+
+    /** The context before 1.3: {@code SimpleClassName.property}, as for database columns. */
+    static String legacyContext(BeanProperty property) {
         JsonEncrypted annotation = property.getAnnotation(JsonEncrypted.class);
         if (annotation != null && !annotation.context().isBlank()) {
             return annotation.context();
@@ -98,16 +117,30 @@ public final class CriptaJackson2Module extends SimpleModule {
         private final FieldCipher cipher;
         private final String context;
         private final JavaType type;
+        private final boolean acceptLegacy;
 
-        DecryptingDeserializer(FieldCipher cipher, String context, JavaType type) {
+        DecryptingDeserializer(FieldCipher cipher, String context, JavaType type, boolean acceptLegacy) {
             this.cipher = cipher;
             this.context = context;
             this.type = type;
+            this.acceptLegacy = acceptLegacy;
         }
 
         @Override
         public JsonDeserializer<?> createContextual(DeserializationContext ctxt, BeanProperty property) {
-            return property == null ? this : new DecryptingDeserializer(cipher, context(property), property.getType());
+            return property == null ? this
+                    : new DecryptingDeserializer(cipher, context(property), property.getType(), acceptLegacy);
+        }
+
+        private String decrypt(String stored) {
+            try {
+                return cipher.decrypt(stored, context);
+            } catch (CriptaException e) {
+                if (!acceptLegacy) {
+                    throw e;
+                }
+                return cipher.decrypt(stored, context.substring(CONTEXT_PREFIX.length()));
+            }
         }
 
         @Override
@@ -118,7 +151,7 @@ public final class CriptaJackson2Module extends SimpleModule {
             }
             String plain;
             try {
-                plain = cipher.decrypt(p.getText(), context);
+                plain = decrypt(p.getText());
             } catch (CriptaException e) {
                 throw InvalidFormatException.from(p, e.getMessage(), null, type.getRawClass());
             }

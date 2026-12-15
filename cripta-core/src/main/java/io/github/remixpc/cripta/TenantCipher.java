@@ -31,6 +31,14 @@ public final class TenantCipher {
         }
     }
 
+    /** The tenant has no key and the {@link TenantKeyPolicy} does not allow creating one. */
+    public static class TenantNotAllowedException extends CriptaException {
+        public TenantNotAllowedException() {
+            // No tenant id: refused ids are often made up by whoever sent the request.
+            super("This tenant has no key and the TenantKeyPolicy does not allow creating one");
+        }
+    }
+
     private final Keyring keyring;
 
     public TenantCipher(KeyProvider keys, SubjectKeyStore store) {
@@ -38,7 +46,15 @@ public final class TenantCipher {
     }
 
     public TenantCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock) {
-        this.keyring = new Keyring(keys, store, "tenant", cacheTtl, clock, TenantKeyMissingException::new);
+        this(keys, store, cacheTtl, clock, TenantKeyPolicy.ALLOW_ALL);
+    }
+
+    /** @param policy which tenants without a key may get one ({@link TenantKeyPolicy#ALLOW_ALL} by default) */
+    public TenantCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock,
+                        TenantKeyPolicy policy) {
+        java.util.Objects.requireNonNull(policy, "policy");
+        this.keyring = new Keyring(keys, store, "tenant", cacheTtl, clock, TenantKeyMissingException::new,
+                policy::mayCreateKey, owner -> new TenantNotAllowedException());
     }
 
     public String encrypt(String tenantId, String plaintext, String context) {

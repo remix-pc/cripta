@@ -17,6 +17,7 @@ import io.github.remixpc.cripta.StaticKeyProvider;
 import io.github.remixpc.cripta.StreamCipher;
 import io.github.remixpc.cripta.SubjectCipher;
 import io.github.remixpc.cripta.TenantCipher;
+import io.github.remixpc.cripta.TenantKeyPolicy;
 import io.github.remixpc.cripta.TokenService;
 import io.github.remixpc.cripta.hibernate.rotation.CriptaRotation;
 import io.quarkus.runtime.StartupEvent;
@@ -111,12 +112,14 @@ public class CriptaProducers {
     /** Fails when {@code cripta.tenants.enabled} is false. */
     @Produces
     @Singleton
-    TenantCipher tenantCipher(Instance<DataSource> dataSource, KeyProvider keys, CriptaConfig config) {
+    TenantCipher tenantCipher(Instance<DataSource> dataSource, KeyProvider keys, CriptaConfig config,
+                              Instance<TenantKeyPolicy> policy) {
         CriptaConfig.Tenants t = config.tenants();
         if (!t.enabled()) {
             throw new CriptaException("cripta: tenant keys are disabled. Set cripta.tenants.enabled=true.");
         }
-        return new TenantCipher(keys, store(dataSource, t.table(), t.createTable()), t.cacheTtl(), Clock.systemUTC());
+        return new TenantCipher(keys, store(dataSource, t.table(), t.createTable()), t.cacheTtl(), Clock.systemUTC(),
+                policy.isResolvable() ? policy.get() : TenantKeyPolicy.ALLOW_ALL);
     }
 
     /** Fails when {@code cripta.subjects.enabled} is false. */
