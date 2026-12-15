@@ -77,7 +77,7 @@ public final class JdbcSubjectKeyStore implements SubjectKeyStore {
             if (e.getSQLState() != null && e.getSQLState().startsWith("23")) {
                 return false;
             }
-            throw new CriptaException("Could not save subject key", e);
+            throw failure("Could not save subject key", e);
         }
     }
 
@@ -91,8 +91,20 @@ public final class JdbcSubjectKeyStore implements SubjectKeyStore {
             ps.setString(3, expected);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new CriptaException("Could not replace key", e);
+            throw failure("Could not replace key", e);
         }
+    }
+
+    /**
+     * SQLState 22001 (string data right truncation): the keyset no longer fits the column, usually after many
+     * rotations.
+     */
+    private CriptaException failure(String message, SQLException e) {
+        if ("22001".equals(e.getSQLState())) {
+            return new CriptaException("The keyset is too large for " + table + ".keyset (each rotation adds a key)."
+                    + " Re-encrypt the owner's values and call TenantCipher.removeOlderKeys, or widen the column.", e);
+        }
+        return new CriptaException(message, e);
     }
 
     @Override

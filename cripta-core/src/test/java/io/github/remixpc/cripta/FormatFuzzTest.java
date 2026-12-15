@@ -71,6 +71,10 @@ class FormatFuzzTest {
             expectCripta(() -> TENANTS.decrypt("t1", input, "c"));
             expectCripta(() -> TOKENS.verify(input, "c"));
             expectCripta(() -> TOKENS.verify(input + "." + garbage + "." + garbage, "c"));
+            // Rotation status scans call these on every stored value: they must never throw on garbage.
+            FIELD.usesPrimaryKey(input);
+            DET.usesPrimaryKey(input);
+            expectCripta(() -> TENANTS.usesPrimaryKey("t1", input));
         }
         assertThat(new PasswordHasher().verify("x", "$argon2id$" + garbage)).isFalse();
         expectCripta(() -> INDEXER.searchTerms("i", garbage, SearchKind.WORD_PREFIXES, Normalize.FOLD, 3, 8, 8));

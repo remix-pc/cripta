@@ -120,11 +120,11 @@ public final class FieldCipher {
 
     /**
      * True if the value was encrypted with the current primary key. False means it was encrypted with an older key
-     * and should be re-encrypted after a rotation.
+     * and should be re-encrypted after a rotation. A malformed value also gives false; it never throws.
      */
     public boolean usesPrimaryKey(String stored) {
-        return isEncrypted(stored)
-                && Primitives.tinkKeyId(B64D.decode(stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
+        return isEncrypted(stored) && Primitives.tinkKeyId(
+                Primitives.decodeOrNull(B64D, stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
     }
 
     /** Binary variant of {@link #usesPrimaryKey(String)}. */

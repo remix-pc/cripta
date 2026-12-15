@@ -94,10 +94,23 @@ public final class TenantCipher {
         keyring.rotate(tenantId);
     }
 
-    /** True if the value was encrypted with the tenant's current primary key. */
+    /**
+     * Keeps only the tenant's primary key and returns how many older keys were removed. Each {@link #rotate} adds a
+     * key, so this is what lets a tenant be rotated again and again. <strong>Irreversible:</strong> values still
+     * under a removed key become unreadable, so first re-encrypt every value of the tenant, in every place that
+     * stores them ({@link ColumnMigrator#reencryptTenantValues}; with Hibernate, the tenant rotation job).
+     */
+    public int removeOlderKeys(String tenantId) {
+        return keyring.removeOlderKeys(tenantId);
+    }
+
+    /** True if the value was encrypted with the tenant's current primary key. False for a malformed value. */
     public boolean usesPrimaryKey(String tenantId, String stored) {
-        return isTenantValue(stored)
-                && keyring.usesPrimaryKey(tenantId, B64D.decode(stored.substring(TEXT_PREFIX.length())), 0);
+        if (!isTenantValue(stored)) {
+            return false;
+        }
+        byte[] ct = Primitives.decodeOrNull(B64D, stored.substring(TEXT_PREFIX.length()));
+        return ct != null && keyring.usesPrimaryKey(tenantId, ct, 0);
     }
 
     public boolean usesPrimaryKey(String tenantId, byte[] stored) {

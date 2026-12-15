@@ -19,6 +19,15 @@ final class Primitives {
         }
     }
 
+    /** Base64 (url or standard, per {@code decoder}), or null if malformed: callers treat that as "unknown key". */
+    static byte[] decodeOrNull(java.util.Base64.Decoder decoder, String text) {
+        try {
+            return decoder.decode(text);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /** Key id in a Tink ciphertext with the TINK output prefix (0x01 + 4-byte id), or -1. */
     static int tinkKeyId(byte[] ciphertext, int offset) {
         if (ciphertext == null || ciphertext.length < offset + 5 || ciphertext[offset] != 0x01) {

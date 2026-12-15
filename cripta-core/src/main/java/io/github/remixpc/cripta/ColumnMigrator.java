@@ -188,7 +188,8 @@ public final class ColumnMigrator {
                 if (fieldCipher.usesPrimaryKey(stored)) {
                     return null;
                 }
-                byte[] plain = isBinaryEncrypted(stored) ? fieldCipher.decryptBytes(stored, spec.context())
+                byte[] plain = isBinaryEncrypted(stored)
+                        ? readable(spec, id, () -> fieldCipher.decryptBytes(stored, spec.context()))
                         : plaintextAllowed(spec, id, stored);
                 return fieldCipher.encryptBytes(plain, spec.context());
             }
@@ -198,14 +199,16 @@ public final class ColumnMigrator {
                     return null;
                 }
                 String plain = DeterministicCipher.isEncrypted(stored)
-                        ? deterministicCipher.decrypt(stored, spec.context()) : plaintextAllowed(spec, id, stored);
+                        ? readable(spec, id, () -> deterministicCipher.decrypt(stored, spec.context()))
+                        : plaintextAllowed(spec, id, stored);
                 return deterministicCipher.encrypt(plain, spec.context());
             }
             if (fieldCipher.usesPrimaryKey(stored)) {
                 return null;
             }
             String plain = FieldCipher.isEncrypted(stored)
-                    ? fieldCipher.decrypt(stored, spec.context()) : plaintextAllowed(spec, id, stored);
+                    ? readable(spec, id, () -> fieldCipher.decrypt(stored, spec.context()))
+                    : plaintextAllowed(spec, id, stored);
             return fieldCipher.encrypt(plain, spec.context());
         }, listener);
     }
@@ -417,6 +420,16 @@ public final class ColumnMigrator {
                     + " is not encrypted. Run with fromPlaintext to encrypt existing plaintext.");
         }
         return value;
+    }
+
+    /** Decrypts, naming the row if the value is corrupted or under a key no longer in the keyset. */
+    private static <T> T readable(ReencryptSpec spec, Object id, java.util.function.Supplier<T> decrypt) {
+        try {
+            return decrypt.get();
+        } catch (CriptaException e) {
+            throw new CriptaException("Row " + spec.idColumn() + "=" + id + " in " + spec.table() + "." + spec.column()
+                    + " cannot be decrypted: " + e.getMessage() + ". Fix or clear that value, then run again.");
+        }
     }
 
     private static boolean ownKeyed(Object value) {

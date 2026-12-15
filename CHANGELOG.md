@@ -2,6 +2,14 @@
 
 From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
 
+## Unreleased
+
+- **Security audit fixes** (see [the audit](docs/security-audit-2026-12.md)):
+  - A1: `usesPrimaryKey` returns false for a corrupted value instead of throwing, so one bad row no longer hides a column's rotation status. Re-encryption stops on it with a message naming the row.
+  - A2: one unreadable tenant or subject key no longer stops the others from being re-wrapped or counted. The re-wrap reports how many failed.
+  - A7: `TenantCipher.removeOlderKeys(tenant)` removes the keys left by earlier rotations. A keyset too large for its column now fails with a message that says what to do.
+  - A10: with tenant keys on and strict mode off, reading an application-key value logs a warning, once per column.
+
 ## 1.2.0 — 2026-12-14
 
 - **Reindex job:** after rotating the MAC keyset, `POST /actuator/cripta` with `{"job":"reindex"}` recomputes every `@BlindIndex` and `@SearchIndex` column in the background, tenant keys included. `GET /actuator/cripta` lists them under `indexes`. `ColumnMigrator.reindex` and `reindexSearch` take a progress listener.
