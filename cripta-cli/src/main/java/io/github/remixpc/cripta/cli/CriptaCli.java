@@ -34,12 +34,26 @@ import java.util.concurrent.Callable;
  * {@code CRIPTA_KMS_URI}, and {@code CRIPTA_<PURPOSE>_KEYSET}. The database password comes from
  * {@code CRIPTA_DB_PASSWORD}, never from the command line (it would end up in shell history).
  */
-@Command(name = "cripta", mixinStandardHelpOptions = true, version = "cripta 1.2.0",
+@Command(name = "cripta", mixinStandardHelpOptions = true, versionProvider = CriptaCli.Version.class,
         subcommands = {CriptaCli.Keygen.class, CriptaCli.Rotate.class, CriptaCli.Reencrypt.class, CriptaCli.Reindex.class,
                 CriptaCli.ReindexSearch.class})
 public final class CriptaCli {
     /** Environment; replaceable in tests. */
     static Map<String, String> env = System.getenv();
+
+    /** The build writes the project version into version.properties, so a release always reports its own. */
+    static final class Version implements CommandLine.IVersionProvider {
+        @Override
+        public String[] getVersion() throws Exception {
+            java.util.Properties p = new java.util.Properties();
+            try (var in = CriptaCli.class.getResourceAsStream("version.properties")) {
+                if (in != null) {
+                    p.load(in);
+                }
+            }
+            return new String[]{"cripta " + p.getProperty("version", "(unknown version)")};
+        }
+    }
 
     public static void main(String[] args) {
         System.exit(run(new PrintWriter(System.out, true), new PrintWriter(System.err, true), args));
