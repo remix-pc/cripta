@@ -230,6 +230,11 @@ final class Keyring {
         return store.delete(owner);
     }
 
+    /** Drops the owner's cached key on this node only; the next use reads the store again. */
+    void evict(String owner) {
+        cache.remove(owner);
+    }
+
     byte[] associatedData(String owner, String context) {
         return Primitives.associatedData(domain, requireOwner(owner) + "\u0000" + context);
     }

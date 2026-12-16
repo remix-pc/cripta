@@ -156,10 +156,20 @@ public final class FieldCipher {
         }
     }
 
+    /**
+     * The shape of the associated data other primitives build on the same AEAD keyset ({@code <domain>|<len>:...},
+     * e.g. the wrapping of tenant and subject keys). A field context of that shape could open their ciphertexts.
+     */
+    private static final java.util.regex.Pattern RESERVED = java.util.regex.Pattern.compile("[^|]*\\|\\d+:.*",
+            java.util.regex.Pattern.DOTALL);
+
     private static byte[] associatedData(String context) {
         Objects.requireNonNull(context, "context");
         if (context.isBlank()) {
             throw new CriptaException("Encryption context must not be blank");
+        }
+        if (RESERVED.matcher(context).matches()) {
+            throw new CriptaException("Encryption contexts of the form '<name>|<number>:...' are reserved by cripta");
         }
         return ("cripta1|" + context).getBytes(StandardCharsets.UTF_8);
     }

@@ -42,10 +42,13 @@ public class CriptaProducers {
         String master = first(config.masterKey(), "CRIPTA_MASTER_KEY");
         Aead masterKey = kms != null ? MasterKey.fromKms(kms) : master == null ? null : MasterKey.fromBase64(master);
         StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
+        boolean allowNonstandard = config.allowNonstandardKeysets()
+                || Boolean.parseBoolean(System.getenv("CRIPTA_ALLOW_NONSTANDARD_KEYSETS"));
         for (Purpose purpose : Purpose.values()) {
             String json = first(keyset(config.keysets(), purpose), purpose.envName());
             if (json != null) {
-                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, config.allowCleartextKeyset()));
+                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, config.allowCleartextKeyset(),
+                        allowNonstandard));
             } else if (purpose == Purpose.AEAD) {
                 throw new CriptaException("cripta: no AEAD keyset configured. Set cripta.keysets.aead or "
                         + Purpose.AEAD.envName() + ".");

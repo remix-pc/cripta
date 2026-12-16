@@ -101,7 +101,8 @@ public final class CriptaCli {
                 throw new CriptaException("No keyset: pass --in or set " + purpose.envName());
             }
             Aead master = masterKey();
-            KeysetHandle rotated = Keysets.rotate(Keysets.fromJson(json, purpose, master, false), purpose);
+            // Nonstandard keys are accepted here: rotating to a standard key is how to move away from them.
+            KeysetHandle rotated = Keysets.rotate(Keysets.fromJson(json, purpose, master, false, true), purpose);
             spec.commandLine().getOut().println(purpose.envName() + "=" + Keysets.toEncryptedJson(rotated, master, purpose));
             spec.commandLine().getErr().println("Deploy the new keyset, then run reencrypt"
                     + (purpose == Purpose.MAC ? "/reindex/reindex-search" : "") + " for each column.");

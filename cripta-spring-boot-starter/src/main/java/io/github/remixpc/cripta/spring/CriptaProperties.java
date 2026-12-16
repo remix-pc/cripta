@@ -35,6 +35,17 @@ public class CriptaProperties {
     /** Accept keysets stored in cleartext. Development only. */
     private boolean allowCleartextKeyset;
 
+    /** Accept keys with other parameters than the ones cripta generates (e.g. AES-128). Only while migrating away. */
+    private boolean allowNonstandardKeysets;
+
+    public boolean isAllowNonstandardKeysets() {
+        return allowNonstandardKeysets;
+    }
+
+    public void setAllowNonstandardKeysets(boolean allowNonstandardKeysets) {
+        this.allowNonstandardKeysets = allowNonstandardKeysets;
+    }
+
     private final KeysetSource keysets = new KeysetSource();
     private final PasswordSettings password = new PasswordSettings();
     private final SubjectSettings subjects = new SubjectSettings();

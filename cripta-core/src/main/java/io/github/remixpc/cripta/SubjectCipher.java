@@ -109,9 +109,20 @@ public final class SubjectCipher {
         return keyring.wrapStatus(500);
     }
 
-    /** Deletes the subject's key. Irreversible. Returns false if the subject had no key. */
+    /**
+     * Deletes the subject's key. Irreversible. Returns false if the subject had no key. Other nodes keep the key
+     * cached until their cache expires ({@code cacheTtl}) or they call {@link #evict}.
+     */
     public boolean forget(String subjectId) {
         return keyring.delete(subjectId);
+    }
+
+    /**
+     * Drops this node's cached key of the subject, so a {@link #forget} done on another node takes effect here at
+     * once, for example on a "subject forgotten" message. Changes nothing in the store.
+     */
+    public void evict(String subjectId) {
+        keyring.evict(subjectId);
     }
 
     private Aead aead(String subjectId, boolean create) throws GeneralSecurityException {

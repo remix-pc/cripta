@@ -116,10 +116,10 @@ class SecurityAuditTest {
         assertThat(strict.decrypt("legacy", strict.encrypt("legacy", "y", "c"), "c")).isEqualTo("y");
     }
 
-    // ---- A4: FieldCipher's associated data is not domain-separated from the owner-keyset wrapping ----
+    // ---- A4 (fixed): FieldCipher refuses contexts shaped like cripta's internal associated data ----
 
     @Test
-    void a4_fieldContextCanCollideWithTenantKeysetWrapping() throws Exception {
+    void a4_fieldContextCanNoLongerCollideWithTenantKeysetWrapping() throws Exception {
         StaticKeyProvider keys = TestKeys.all();
         MapStore store = new MapStore();
         new TenantCipher(keys, store).encrypt("acme", "x", "c");
@@ -128,31 +128,79 @@ class SecurityAuditTest {
         assertThat(m.find()).isTrue();
         byte[] wrapped = Base64.getDecoder().decode(m.group(1));
         String asField = FieldCipher.TEXT_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(wrapped);
+        FieldCipher field = new FieldCipher(keys);
 
         // FieldCipher AD = "cripta1|" + context; Keyring AD = "cripta1|tenant-keyset|4:acme". Same AEAD keyset.
-        String unwrapped = new FieldCipher(keys).decrypt(asField, "tenant-keyset|4:acme");
-
-        assertThat(unwrapped).isNotEmpty(); // the tenant's cleartext keyset (protobuf), decrypted as a "field"
+        assertThatThrownBy(() -> field.decrypt(asField, "tenant-keyset|4:acme"))
+                .isInstanceOf(CriptaException.class).hasMessageContaining("reserved");
+        assertThatThrownBy(() -> field.encrypt("x", "anything|12:x")).hasMessageContaining("reserved");
+        assertThatThrownBy(() -> field.encryptBytes(new byte[1], "anything|12:x")).hasMessageContaining("reserved");
+        // Other contexts with "|" keep working
+        assertThat(field.decrypt(field.encrypt("x", "a|b"), "a|b")).isEqualTo("x");
     }
 
-    // ---- A5: keysets of a weaker type than the one cripta generates are accepted ----
+    // ---- A5 (fixed): keysets with other parameters than cripta's are refused unless explicitly allowed ----
 
     @Test
-    void a5_weakerKeysetParametersAreAccepted() throws Exception {
-        KeysetHandle aes128 = KeysetHandle.generateNew(PredefinedAeadParameters.AES128_GCM);
-        KeysetHandle shortTag = KeysetHandle.generateNew(PredefinedMacParameters.HMAC_SHA256_128BITTAG);
+    void a5_weakerKeysetParametersAreRefused() throws Exception {
+        String aes128 = Keysets.toCleartextJson(KeysetHandle.generateNew(PredefinedAeadParameters.AES128_GCM));
+        String shortTag = Keysets.toCleartextJson(
+                KeysetHandle.generateNew(PredefinedMacParameters.HMAC_SHA256_128BITTAG));
 
-        KeysetHandle loadedAead = Keysets.fromJson(Keysets.toCleartextJson(aes128), Purpose.AEAD, null, true);
-        KeysetHandle loadedMac = Keysets.fromJson(Keysets.toCleartextJson(shortTag), Purpose.MAC, null, true);
-        StaticKeyProvider keys = StaticKeyProvider.builder()
-                .keyset(Purpose.AEAD, loadedAead).keyset(Purpose.MAC, loadedMac).build();
-
-        assertThat(new FieldCipher(keys).decrypt(new FieldCipher(keys).encrypt("x", "c"), "c")).isEqualTo("x");
-        assertThat(new RowTagger(keys).tag("E", 1, List.of())).hasSizeLessThan(43); // 16-byte tag, not 32
+        assertThatThrownBy(() -> Keysets.fromJson(aes128, Purpose.AEAD, null, true))
+                .isInstanceOf(CriptaException.class).hasMessageContaining("parameters");
+        assertThatThrownBy(() -> Keysets.fromJson(shortTag, Purpose.MAC, null, true))
+                .isInstanceOf(CriptaException.class).hasMessageContaining("parameters");
+        assertThat(Keysets.fromJson(aes128, Purpose.AEAD, null, true, true).size()).isEqualTo(1);
+        assertThatThrownBy(() -> EnvKeyProvider.from(Map.of("CRIPTA_AEAD_KEYSET", aes128,
+                "CRIPTA_ALLOW_CLEARTEXT_KEYSET", "true"))).hasMessageContaining("parameters");
+        assertThat(EnvKeyProvider.from(Map.of("CRIPTA_AEAD_KEYSET", aes128, "CRIPTA_ALLOW_CLEARTEXT_KEYSET", "true",
+                "CRIPTA_ALLOW_NONSTANDARD_KEYSETS", "true")).has(Purpose.AEAD)).isTrue();
     }
 
-    // ---- A6: a forgotten tenant stays readable on other nodes until their cache expires ----
+    @Test
+    void a5_keysetsCriptaGeneratesAndRotatesAreAccepted() {
+        for (Purpose p : Purpose.values()) {
+            KeysetHandle rotated = Keysets.rotate(Keysets.generate(p), p);
+            assertThat(Keysets.fromJson(Keysets.toCleartextJson(rotated), p, null, true).size()).isEqualTo(2);
+        }
+    }
 
+    // ---- A6 (fixed): a node that learns of a forget can drop the key at once; others wait for the cache TTL ----
+
+    @Test
+    void a6_evictDropsTheCachedKeyAtOnce() {
+        StaticKeyProvider keys = TestKeys.all();
+        MapStore store = new MapStore();
+        TenantCipher node1 = new TenantCipher(keys, store, Duration.ofHours(1), Clock.systemUTC());
+        TenantCipher node2 = new TenantCipher(keys, store, Duration.ofHours(1), Clock.systemUTC());
+        String v = node1.encrypt("acme", "segredo", "c");
+        node2.decrypt("acme", v, "c");
+        node1.forget("acme");
+
+        node2.evict("acme"); // e.g. on a "tenant forgotten" message
+
+        assertThatThrownBy(() -> node2.decrypt("acme", v, "c"))
+                .isInstanceOf(TenantCipher.TenantKeyMissingException.class);
+    }
+
+    @Test
+    void a6_subjectsCanBeEvictedToo() {
+        StaticKeyProvider keys = TestKeys.all();
+        MapStore store = new MapStore();
+        SubjectCipher node1 = new SubjectCipher(keys, store, Duration.ofHours(1), Clock.systemUTC());
+        SubjectCipher node2 = new SubjectCipher(keys, store, Duration.ofHours(1), Clock.systemUTC());
+        String v = node1.encrypt("ana", "segredo", "c");
+        node2.decrypt("ana", v, "c");
+        node1.forget("ana");
+
+        node2.evict("ana");
+
+        assertThatThrownBy(() -> node2.decrypt("ana", v, "c"))
+                .isInstanceOf(SubjectCipher.SubjectForgottenException.class);
+    }
+
+    /** Still true without evict: the cache TTL bounds how long other nodes keep the key. */
     @Test
     void a6_forgetOnOneNodeIsNotSeenByAnotherUntilTheCacheExpires() {
         StaticKeyProvider keys = TestKeys.all();
@@ -203,25 +251,35 @@ class SecurityAuditTest {
         assertThatThrownBy(() -> tenants.decrypt("acme", old, "c")).isInstanceOf(CriptaException.class);
     }
 
-    // ---- A8: TokenService throws NullPointerException on null input instead of CriptaException ----
+    // ---- A8 (fixed): TokenService rejects null input with CriptaException ----
 
     @Test
-    void a8_tokenServiceNullInputsThrowNullPointerException() {
+    void a8_tokenServiceNullInputsThrowCriptaException() {
         TokenService tokens = new TokenService(TestKeys.all());
+        Instant later = Instant.now().plusSeconds(60);
 
-        assertThatThrownBy(() -> tokens.sign(null, Instant.now().plusSeconds(60), "c"))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> tokens.hash(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> tokens.sign(null, later, "c")).isInstanceOf(CriptaException.class);
+        assertThatThrownBy(() -> tokens.sign("x", null, "c")).isInstanceOf(CriptaException.class);
+        assertThatThrownBy(() -> tokens.sign("x", later, null)).isInstanceOf(CriptaException.class);
+        assertThatThrownBy(() -> tokens.hash(null)).isInstanceOf(CriptaException.class);
+        assertThatThrownBy(() -> tokens.verify(tokens.sign("x", later, "c"), null)).isInstanceOf(CriptaException.class);
     }
 
-    // ---- A9: row tags ignore the id's type: 1L and "1" give the same tag ----
+    // ---- A9 (fixed): new row tags bind the kind of id; tags written before still verify ----
 
     @Test
-    void a9_rowTagDoesNotBindIdType() {
+    void a9_rowTagBindsTheKindOfId() {
         RowTagger tagger = new RowTagger(TestKeys.all());
         List<byte[]> values = List.of("v".getBytes());
+        String forLong = tagger.tag("E", 1L, values);
 
-        assertThat(tagger.tag("E", 1L, values)).isEqualTo(tagger.tag("E", "1", values));
+        assertThat(forLong).isNotEqualTo(tagger.tag("E", "1", values));
+        assertThat(tagger.verify(forLong, "E", "1", values)).isFalse();
+        assertThat(tagger.verify(forLong, "E", 1L, values)).isTrue();
+        // Widening the id type (int to long) keeps tags valid
+        assertThat(tagger.verify(tagger.tag("E", 1, values), "E", 1L, values)).isTrue();
+        assertThat(tagger.tag("E", java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"), values))
+                .isNotEqualTo(tagger.tag("E", "00000000-0000-0000-0000-000000000001", values));
     }
 
     // ---- Refuted hypotheses ----

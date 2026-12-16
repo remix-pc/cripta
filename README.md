@@ -77,6 +77,7 @@ Set them as environment variables or as `cripta.master-key` and `cripta.keysets.
 The app refuses to start in these cases:
 - a required keyset is missing;
 - a keyset is in cleartext and `cripta.allow-cleartext-keyset=true` isn't set (that setting is for local development only);
+- a keyset has a key with other parameters than the ones cripta generates, such as AES-128 imported from elsewhere, and `cripta.allow-nonstandard-keysets=true` (`CRIPTA_ALLOW_NONSTANDARD_KEYSETS`) isn't set. Turn it on only while you rotate to a standard key: `cripta rotate` accepts such keysets;
 - an entity uses `@BlindIndex` or `@RowTag` but doesn't declare `CriptaListener`.
 
 The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password.iterations`, `cripta.password.parallelism` and `cripta.password.pepper`.
@@ -164,7 +165,7 @@ With `cripta.audit.enabled=true`, cripta sends an event whenever an entity with 
 
 ## Forgetting a person
 
-With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default).
+With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default), or until they call `evict(id)`.
 
 ## Limits
 

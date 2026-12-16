@@ -142,9 +142,20 @@ public final class TenantCipher {
         return keyring.wrapStatus(500);
     }
 
-    /** Deletes the tenant's key: all its values become unreadable. Irreversible. */
+    /**
+     * Deletes the tenant's key: all its values become unreadable. Irreversible. Other nodes keep the key cached until
+     * their cache expires ({@code cacheTtl}) or they call {@link #evict}.
+     */
     public boolean forget(String tenantId) {
         return keyring.delete(tenantId);
+    }
+
+    /**
+     * Drops this node's cached key of the tenant, so a {@link #forget} or {@link #rotate} done on another node takes
+     * effect here at once, for example on a "tenant forgotten" message. Changes nothing in the store.
+     */
+    public void evict(String tenantId) {
+        keyring.evict(tenantId);
     }
 
     public static boolean isTenantValue(String stored) {

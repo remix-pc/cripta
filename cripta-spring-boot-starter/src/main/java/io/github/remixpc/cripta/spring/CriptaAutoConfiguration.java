@@ -57,11 +57,14 @@ public class CriptaAutoConfiguration {
         String master = firstNonBlank(properties.getMasterKey(), env.getProperty("CRIPTA_MASTER_KEY"));
         Aead masterKey = kms != null ? MasterKey.fromKms(kms) : master == null ? null : MasterKey.fromBase64(master);
         StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
+        boolean allowNonstandard = properties.isAllowNonstandardKeysets()
+                || Boolean.parseBoolean(env.getProperty("CRIPTA_ALLOW_NONSTANDARD_KEYSETS"));
         for (Purpose purpose : Purpose.values()) {
             String json = firstNonBlank(properties.getKeysets().json(purpose),
                     readFile(properties.getKeysets().file(purpose)), env.getProperty(purpose.envName()));
             if (json != null) {
-                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, properties.isAllowCleartextKeyset()));
+                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, properties.isAllowCleartextKeyset(),
+                        allowNonstandard));
             } else if (purpose == Purpose.AEAD) {
                 throw new CriptaException("cripta: no AEAD keyset configured. Set cripta.keysets.aead, "
                         + "cripta.keysets.aead-file or " + Purpose.AEAD.envName() + ".");
