@@ -191,6 +191,9 @@
             <extensions>true</extensions>
             <configuration>
               <publishingServerId>central</publishingServerId>
+              <!-- MD5 and SHA-1 only, as Central requires: SHA-256 and SHA-512 add two files per artifact,
+                   which count toward the monthly publishing limit. -->
+              <checksums>required</checksums>
               <excludeArtifacts>
                 <artifact>cripta-sample</artifact>
                 <artifact>cripta-benchmarks</artifact>
