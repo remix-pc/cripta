@@ -32,6 +32,14 @@ class CriptaCliTest {
         return CriptaCli.run(new PrintWriter(out, true), new PrintWriter(err, true), args);
     }
 
+
+    /** The version comes from the build, so a release cannot ship with the previous one. */
+    @Test
+    void versionIsTheProjectVersion() {
+        assertThat(run("--version")).isZero();
+
+        assertThat(out.toString().strip()).isEqualTo("cripta " + System.getProperty("cripta.project.version"));
+    }
     /** Parses KEY=VALUE lines printed by keygen/rotate. */
     Map<String, String> printed() {
         Map<String, String> vars = new HashMap<>();
