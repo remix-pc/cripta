@@ -22,6 +22,7 @@ From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API s
   - A10: with tenant keys on and strict mode off, reading an application-key value logs a warning, once per column.
   - A11: `vault-transit://` refuses plain `http://` to a non-loopback `VAULT_ADDR` (`CRIPTA_VAULT_ALLOW_HTTP=true` overrides), rejects `.` and `..` in the URI, and sends only well-formed Transit ciphertexts.
   - A12, **needs action:** `@JsonEncrypted` values are bound to `json:` + the context, so a DTO no longer accepts values of a database column with the same name. Stored JSON written before is read only with `cripta.json.accept-legacy-context=true`. See [migration](docs/migration.md).
+- **CLI:** `cripta --version` reports the version of the build it came from.
 
 ## 1.2.0 — 2026-12-14
 
