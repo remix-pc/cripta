@@ -70,6 +70,7 @@ public final class TokenService {
      * nothing to brute-force. Never use it for passwords (use {@link PasswordHasher}).
      */
     public String hash(String token) {
+        require(token, "token");
         try {
             return B64.encodeToString(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
@@ -88,6 +89,9 @@ public final class TokenService {
 
     /** {@code base64url(payload).expiryEpochSeconds.base64url(tag)} */
     public String sign(String payload, Instant expiresAt, String context) {
+        require(payload, "payload");
+        require(expiresAt, "expiresAt");
+        require(context, "context");
         String body = B64.encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + "." + expiresAt.getEpochSecond();
         try {
             return body + "." + B64.encodeToString(requireMac().computeMac(signedBytes(body, context)));
@@ -106,6 +110,7 @@ public final class TokenService {
     }
 
     private String verify0(String signed, String context) {
+        require(context, "context");
         String[] parts = signed == null ? new String[0] : signed.split("\\.", -1);
         if (parts.length != 3) {
             throw new CriptaException("Malformed signed value");
@@ -126,6 +131,12 @@ public final class TokenService {
             throw new CriptaException("Signed value expired");
         }
         return new String(B64D.decode(parts[0]), StandardCharsets.UTF_8);
+    }
+
+    private static void require(Object value, String name) {
+        if (value == null) {
+            throw new CriptaException(name + " must not be null");
+        }
     }
 
     private static byte[] signedBytes(String body, String context) {

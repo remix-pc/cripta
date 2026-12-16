@@ -25,6 +25,10 @@ public interface CriptaConfig {
     @WithDefault("false")
     boolean allowCleartextKeyset();
 
+    /** Accept keys with other parameters than the ones cripta generates (e.g. AES-128). Only while migrating away. */
+    @WithDefault("false")
+    boolean allowNonstandardKeysets();
+
     /** The keysets, one per purpose. */
     Keysets keysets();
 

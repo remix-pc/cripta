@@ -35,11 +35,27 @@ public final class CriptaJacksonModule extends SimpleModule {
             .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
             .build();
 
+    /**
+     * Prefix of every JSON context, so a value from an {@code @Encrypted} column ({@code Entity.field}) is not
+     * accepted by a DTO property of the same name ({@code Dto.field}). Shared with {@code cripta-jackson2}.
+     */
+    public static final String CONTEXT_PREFIX = "json:";
+
     private final transient FieldCipher cipher;
+    private final boolean acceptLegacyContext;
 
     public CriptaJacksonModule(FieldCipher cipher) {
+        this(cipher, false);
+    }
+
+    /**
+     * @param acceptLegacyContext also read values written before 1.3, whose context had no {@code json:} prefix.
+     *                            For migrating stored JSON only: while on, database column values are accepted too.
+     */
+    public CriptaJacksonModule(FieldCipher cipher, boolean acceptLegacyContext) {
         super("cripta");
         this.cipher = cipher;
+        this.acceptLegacyContext = acceptLegacyContext;
     }
 
     @Override
@@ -55,12 +71,18 @@ public final class CriptaJacksonModule extends SimpleModule {
             @Override
             public Object findDeserializer(MapperConfig<?> config, Annotated a) {
                 return a instanceof AnnotatedMember && a.hasAnnotation(JsonEncrypted.class)
-                        ? new DecryptingDeserializer(cipher, null, null) : null;
+                        ? new DecryptingDeserializer(cipher, null, null, acceptLegacyContext) : null;
             }
         });
     }
 
+    /** The context values of this property are bound to: {@code json:} + the annotation's or the default one. */
     static String context(BeanProperty property) {
+        return CONTEXT_PREFIX + legacyContext(property);
+    }
+
+    /** The context before 1.3: {@code SimpleClassName.property}, as for database columns. */
+    static String legacyContext(BeanProperty property) {
         JsonEncrypted annotation = property.getAnnotation(JsonEncrypted.class);
         if (annotation != null && !annotation.context().isBlank()) {
             return annotation.context();
@@ -96,16 +118,19 @@ public final class CriptaJacksonModule extends SimpleModule {
         private final FieldCipher cipher;
         private final String context;
         private final JavaType type;
+        private final boolean acceptLegacy;
 
-        DecryptingDeserializer(FieldCipher cipher, String context, JavaType type) {
+        DecryptingDeserializer(FieldCipher cipher, String context, JavaType type, boolean acceptLegacy) {
             this.cipher = cipher;
             this.context = context;
             this.type = type;
+            this.acceptLegacy = acceptLegacy;
         }
 
         @Override
         public ValueDeserializer<?> createContextual(DeserializationContext ctxt, BeanProperty property) {
-            return property == null ? this : new DecryptingDeserializer(cipher, context(property), property.getType());
+            return property == null ? this
+                    : new DecryptingDeserializer(cipher, context(property), property.getType(), acceptLegacy);
         }
 
         @Override
@@ -117,7 +142,7 @@ public final class CriptaJacksonModule extends SimpleModule {
             }
             String plain;
             try {
-                plain = cipher.decrypt(p.getString(), context);
+                plain = decrypt(p.getString());
             } catch (CriptaException e) {
                 throw InvalidFormatException.from(p, e.getMessage(), null, type.getRawClass());
             }
@@ -126,6 +151,17 @@ public final class CriptaJacksonModule extends SimpleModule {
             }
             JsonNode tree = PLAIN_READER.readTree(plain);
             return ctxt.readTreeAsValue(tree, type);
+        }
+
+        private String decrypt(String stored) {
+            try {
+                return cipher.decrypt(stored, context);
+            } catch (CriptaException e) {
+                if (!acceptLegacy) {
+                    throw e;
+                }
+                return cipher.decrypt(stored, context.substring(CONTEXT_PREFIX.length()));
+            }
         }
     }
 }

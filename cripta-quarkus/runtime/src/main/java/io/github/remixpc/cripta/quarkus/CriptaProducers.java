@@ -17,6 +17,7 @@ import io.github.remixpc.cripta.StaticKeyProvider;
 import io.github.remixpc.cripta.StreamCipher;
 import io.github.remixpc.cripta.SubjectCipher;
 import io.github.remixpc.cripta.TenantCipher;
+import io.github.remixpc.cripta.TenantKeyPolicy;
 import io.github.remixpc.cripta.TokenService;
 import io.github.remixpc.cripta.hibernate.rotation.CriptaRotation;
 import io.quarkus.runtime.StartupEvent;
@@ -41,10 +42,13 @@ public class CriptaProducers {
         String master = first(config.masterKey(), "CRIPTA_MASTER_KEY");
         Aead masterKey = kms != null ? MasterKey.fromKms(kms) : master == null ? null : MasterKey.fromBase64(master);
         StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
+        boolean allowNonstandard = config.allowNonstandardKeysets()
+                || Boolean.parseBoolean(System.getenv("CRIPTA_ALLOW_NONSTANDARD_KEYSETS"));
         for (Purpose purpose : Purpose.values()) {
             String json = first(keyset(config.keysets(), purpose), purpose.envName());
             if (json != null) {
-                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, config.allowCleartextKeyset()));
+                builder.keyset(purpose, Keysets.fromJson(json, purpose, masterKey, config.allowCleartextKeyset(),
+                        allowNonstandard));
             } else if (purpose == Purpose.AEAD) {
                 throw new CriptaException("cripta: no AEAD keyset configured. Set cripta.keysets.aead or "
                         + Purpose.AEAD.envName() + ".");
@@ -111,12 +115,15 @@ public class CriptaProducers {
     /** Fails when {@code cripta.tenants.enabled} is false. */
     @Produces
     @Singleton
-    TenantCipher tenantCipher(Instance<DataSource> dataSource, KeyProvider keys, CriptaConfig config) {
+    TenantCipher tenantCipher(Instance<DataSource> dataSource, KeyProvider keys, CriptaConfig config,
+                              Instance<TenantKeyPolicy> policy) {
         CriptaConfig.Tenants t = config.tenants();
         if (!t.enabled()) {
             throw new CriptaException("cripta: tenant keys are disabled. Set cripta.tenants.enabled=true.");
         }
-        return new TenantCipher(keys, store(dataSource, t.table(), t.createTable()), t.cacheTtl(), Clock.systemUTC());
+        return new TenantCipher(keys, store(dataSource, t.table(), t.createTable()), t.cacheTtl(), Clock.systemUTC(),
+                // Only a missing policy falls back; two policies fail resolution instead of disabling the check.
+                policy.isUnsatisfied() ? TenantKeyPolicy.ALLOW_ALL : policy.get());
     }
 
     /** Fails when {@code cripta.subjects.enabled} is false. */

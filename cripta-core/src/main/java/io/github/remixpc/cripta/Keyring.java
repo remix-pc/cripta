@@ -36,10 +36,21 @@ final class Keyring {
     private final Duration cacheTtl;
     private final Clock clock;
     private final Function<String, CriptaException> missing;
+    private final java.util.function.Predicate<String> mayCreate;
+    private final Function<String, CriptaException> refused;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
     Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
             Function<String, CriptaException> missing) {
+        this(keys, store, domain, cacheTtl, clock, missing, owner -> true, missing);
+    }
+
+    /** {@code mayCreate} gates the creation of a key for an owner that has none; {@code refused} is thrown if not. */
+    Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
+            Function<String, CriptaException> missing, java.util.function.Predicate<String> mayCreate,
+            Function<String, CriptaException> refused) {
+        this.mayCreate = mayCreate;
+        this.refused = refused;
         this.keyEncryptionKey = Primitives.get(keys, Purpose.AEAD, Aead.class);
         this.keyEncryptionPrimaryId = keys.keyset(Purpose.AEAD).getPrimary().getId();
         this.store = store;
@@ -73,6 +84,9 @@ final class Keyring {
         if (json == null) {
             if (!create) {
                 throw missing.apply(owner);
+            }
+            if (!mayCreate.test(owner)) {
+                throw refused.apply(owner);
             }
             KeysetHandle fresh = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM);
             String wrapped = wrap(owner, fresh);
@@ -113,27 +127,78 @@ final class Keyring {
      */
     long rewrapAll(int batchSize) {
         long rewrapped = 0;
+        long failed = 0;
         String after = null;
         while (true) {
             List<String> ids = store.ids(after, batchSize);
             for (String owner : ids) {
-                String json = store.load(owner).orElse(null);
-                if (json == null || wrappedWithPrimary(json)) {
-                    continue;
-                }
+                // One unreadable key must not keep every other key on the old application key.
                 try {
+                    String json = store.load(owner).orElse(null);
+                    if (json == null || wrappedWithPrimary(json)) {
+                        continue;
+                    }
                     if (store.replace(owner, json, wrap(owner, unwrap(owner, json)))) {
                         rewrapped++;
                     }
-                } catch (GeneralSecurityException e) {
-                    throw new CriptaException("Could not re-wrap the key of " + describe(owner), e);
+                } catch (GeneralSecurityException | RuntimeException e) {
+                    failed++;
                 }
             }
             if (ids.size() < batchSize) {
-                return rewrapped;
+                break;
             }
             after = ids.getLast();
         }
+        if (failed > 0) {
+            // Owner ids are not named: subject ids may be personal data.
+            throw new CriptaException(failed + " key(s) of " + domain + " could not be re-wrapped (corrupted, or"
+                    + " wrapped with an application key no longer in the keyset); " + rewrapped
+                    + " were re-wrapped. Keep the old application key until they are fixed or forgotten.");
+        }
+        return rewrapped;
+    }
+
+    /**
+     * Removes every key of the owner's keyset except the primary one. Values encrypted with the removed keys become
+     * unreadable, so re-encrypt the owner's values first (e.g. {@link ColumnMigrator#reencryptTenantValues}).
+     * Returns how many keys were removed.
+     */
+    int removeOlderKeys(String owner) {
+        requireOwner(owner);
+        Integer expectedPrimary = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            String json = store.load(owner).orElseThrow(() -> missing.apply(owner));
+            try {
+                KeysetHandle current = unwrap(owner, json);
+                int primary = current.getPrimary().getId();
+                if (expectedPrimary == null) {
+                    expectedPrimary = primary;
+                } else if (expectedPrimary != primary) {
+                    // A concurrent rotation: values were re-encrypted for the old primary, which would now be removed.
+                    throw new CriptaException("The key of " + describe(owner) + " was rotated while its older keys"
+                            + " were being removed; nothing was removed. Re-encrypt its values, then try again.");
+                }
+                KeysetHandle.Builder builder = KeysetHandle.newBuilder(current);
+                int removed = 0;
+                for (int i = builder.size() - 1; i >= 0; i--) {
+                    if (!builder.getAt(i).isPrimary()) {
+                        builder.deleteAt(i);
+                        removed++;
+                    }
+                }
+                if (removed == 0) {
+                    return 0;
+                }
+                if (store.replace(owner, json, wrap(owner, builder.build()))) {
+                    cache.remove(owner);
+                    return removed;
+                }
+            } catch (GeneralSecurityException e) {
+                throw new CriptaException("Could not remove older keys of " + describe(owner), e);
+            }
+        }
+        throw new CriptaException("The key of " + describe(owner) + " kept changing; try again");
     }
 
     KeyWrapStatus wrapStatus(int batchSize) {
@@ -158,7 +223,8 @@ final class Keyring {
 
     private boolean wrappedWithPrimary(String json) {
         Matcher m = ENCRYPTED_KEYSET.matcher(json);
-        return m.find() && Primitives.tinkKeyId(Base64.getDecoder().decode(m.group(1)), 0) == keyEncryptionPrimaryId;
+        return m.find() && Primitives.tinkKeyId(Primitives.decodeOrNull(Base64.getDecoder(), m.group(1)), 0)
+                == keyEncryptionPrimaryId;
     }
 
     private String wrap(String owner, KeysetHandle handle) throws GeneralSecurityException {
@@ -172,6 +238,11 @@ final class Keyring {
     boolean delete(String owner) {
         cache.remove(owner);
         return store.delete(owner);
+    }
+
+    /** Drops the owner's cached key on this node only; the next use reads the store again. */
+    void evict(String owner) {
+        cache.remove(owner);
     }
 
     byte[] associatedData(String owner, String context) {

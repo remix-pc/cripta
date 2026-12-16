@@ -73,8 +73,8 @@ public final class DeterministicCipher {
 
     /** True if the value was encrypted with the current primary key (see {@link FieldCipher#usesPrimaryKey}). */
     public boolean usesPrimaryKey(String stored) {
-        return isEncrypted(stored)
-                && Primitives.tinkKeyId(B64D.decode(stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
+        return isEncrypted(stored) && Primitives.tinkKeyId(
+                Primitives.decodeOrNull(B64D, stored.substring(TEXT_PREFIX.length())), 0) == primaryKeyId;
     }
 
     @Override

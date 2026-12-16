@@ -185,14 +185,41 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
         }
         if (binary()) {
             byte[] bytes = (byte[]) stored;
-            return TenantCipher.isTenantValue(bytes)
-                    ? requireTenants().decryptBytes(tenant(options), bytes, context)
-                    : CriptaRegistry.fieldCipher().decryptBytes(bytes, context);
+            if (TenantCipher.isTenantValue(bytes)) {
+                return requireTenants().decryptBytes(tenant(options), bytes, context);
+            }
+            byte[] plain = CriptaRegistry.fieldCipher().decryptBytes(bytes, context);
+            appKeyFallback();
+            return plain;
         }
         String text = (String) stored;
-        return fromText(TenantCipher.isTenantValue(text)
-                ? requireTenants().decrypt(tenant(options), text, context)
-                : CriptaRegistry.fieldCipher().decrypt(text, context));
+        if (TenantCipher.isTenantValue(text)) {
+            return fromText(requireTenants().decrypt(tenant(options), text, context));
+        }
+        String plain = CriptaRegistry.fieldCipher().decrypt(text, context);
+        appKeyFallback();
+        return fromText(plain);
+    }
+
+    private static final System.Logger LOG = System.getLogger(EncryptedType.class.getName());
+    private static final java.util.Set<String> APP_KEY_FALLBACKS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * With tenant keys on and strict mode off, a value under the application key decrypts for any tenant, so it could
+     * have been moved from another tenant's row. Warn once per context: while this shows up, strict mode would
+     * reject existing rows; once the column is re-encrypted under tenant keys, turn strict mode on.
+     */
+    private void appKeyFallback() {
+        if (CriptaRegistry.tenantCipher() != null && APP_KEY_FALLBACKS.add(context)) {
+            LOG.log(System.Logger.Level.WARNING, "cripta: {0} holds values under the application key, not a tenant"
+                    + " key; they are readable by any tenant. Re-encrypt them under tenant keys, then set"
+                    + " cripta.tenants.strict=true.", context);
+        }
+    }
+
+    /** Contexts where an application-key value was read while tenant keys were on (for tests and diagnostics). */
+    static java.util.Set<String> appKeyFallbackContexts() {
+        return java.util.Set.copyOf(APP_KEY_FALLBACKS);
     }
 
     private static boolean tenantStrict() {

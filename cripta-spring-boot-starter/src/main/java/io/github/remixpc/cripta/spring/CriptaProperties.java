@@ -35,6 +35,17 @@ public class CriptaProperties {
     /** Accept keysets stored in cleartext. Development only. */
     private boolean allowCleartextKeyset;
 
+    /** Accept keys with other parameters than the ones cripta generates (e.g. AES-128). Only while migrating away. */
+    private boolean allowNonstandardKeysets;
+
+    public boolean isAllowNonstandardKeysets() {
+        return allowNonstandardKeysets;
+    }
+
+    public void setAllowNonstandardKeysets(boolean allowNonstandardKeysets) {
+        this.allowNonstandardKeysets = allowNonstandardKeysets;
+    }
+
     private final KeysetSource keysets = new KeysetSource();
     private final PasswordSettings password = new PasswordSettings();
     private final SubjectSettings subjects = new SubjectSettings();
@@ -94,6 +105,24 @@ public class CriptaProperties {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getLogger() { return logger; }
         public void setLogger(String logger) { this.logger = logger; }
+    }
+
+    private final JsonSettings json = new JsonSettings();
+
+    public JsonSettings getJson() {
+        return json;
+    }
+
+    /** {@code @JsonEncrypted} in the Jackson modules. */
+    public static class JsonSettings {
+        /**
+         * Also read values written before 1.3, whose context had no {@code json:} prefix. For migrating stored JSON
+         * (caches, queues) only: while on, a DTO accepts values of a database column with the same name.
+         */
+        private boolean acceptLegacyContext;
+
+        public boolean isAcceptLegacyContext() { return acceptLegacyContext; }
+        public void setAcceptLegacyContext(boolean acceptLegacyContext) { this.acceptLegacyContext = acceptLegacyContext; }
     }
 
     private final TenantSettings tenants = new TenantSettings();

@@ -107,6 +107,42 @@ public final class Keysets {
      * @param allowCleartext must be true to accept a cleartext keyset (development only)
      */
     public static KeysetHandle fromJson(String json, Purpose purpose, Aead masterKey, boolean allowCleartext) {
+        return fromJson(json, purpose, masterKey, allowCleartext, false);
+    }
+
+    /**
+     * Like {@link #fromJson(String, Purpose, Aead, boolean)}.
+     *
+     * @param allowNonstandard accept keys with other parameters than the ones cripta generates (AES-256-GCM,
+     *                         AES-256-SIV, HMAC-SHA256 with 32-byte tags, AES-256-GCM-HKDF 4 KB), e.g. keys imported
+     *                         from elsewhere. Only to migrate away from them: rotate to a standard key, re-encrypt,
+     *                         then remove the old key.
+     */
+    public static KeysetHandle fromJson(String json, Purpose purpose, Aead masterKey, boolean allowCleartext,
+                                        boolean allowNonstandard) {
+        KeysetHandle handle = parse(json, purpose, masterKey, allowCleartext);
+        if (!allowNonstandard) {
+            requireStandard(handle, purpose);
+        }
+        return handle;
+    }
+
+    /** Every enabled key must have the parameters {@link #generate} and {@link #rotate} use for the purpose. */
+    static void requireStandard(KeysetHandle handle, Purpose purpose) {
+        Parameters expected = parametersFor(purpose);
+        for (int i = 0; i < handle.size(); i++) {
+            KeysetHandle.Entry entry = handle.getAt(i);
+            if (entry.getStatus() == com.google.crypto.tink.KeyStatus.ENABLED
+                    && !expected.equals(entry.getKey().getParameters())) {
+                throw new CriptaException("Keyset for " + purpose + " has a key (id " + entry.getId() + ") with other"
+                        + " parameters than cripta's (" + expected + "). Rotate to a standard key, or allow"
+                        + " nonstandard keysets while you migrate (cripta.allow-nonstandard-keysets /"
+                        + " CRIPTA_ALLOW_NONSTANDARD_KEYSETS).");
+            }
+        }
+    }
+
+    private static KeysetHandle parse(String json, Purpose purpose, Aead masterKey, boolean allowCleartext) {
         if (json == null || json.isBlank()) {
             throw new CriptaException("Keyset for " + purpose + " is empty");
         }

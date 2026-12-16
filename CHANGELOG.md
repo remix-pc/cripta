@@ -2,6 +2,22 @@
 
 From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
 
+## Unreleased
+
+- **Security audit fixes** (see [the audit](docs/security-audit-2026-12.md)):
+  - A1: `usesPrimaryKey` returns false for a corrupted value instead of throwing, so one bad row no longer hides a column's rotation status. Re-encryption stops on it with a message naming the row.
+  - A2: one unreadable tenant or subject key no longer stops the others from being re-wrapped or counted. The re-wrap reports how many failed.
+  - A7: `TenantCipher.removeOlderKeys(tenant)` removes the keys left by earlier rotations. A keyset too large for its column now fails with a message that says what to do.
+  - A10: with tenant keys on and strict mode off, reading an application-key value logs a warning, once per column.
+  - A3: a `TenantKeyPolicy` bean decides which tenants may get a new key; refused ones get `TenantNotAllowedException`. Without the bean every tenant is allowed, as before.
+  - A11: `vault-transit://` refuses plain `http://` to a non-loopback `VAULT_ADDR` (`CRIPTA_VAULT_ALLOW_HTTP=true` overrides), rejects `.` and `..` in the URI, and sends only well-formed Transit ciphertexts.
+  - A12, **needs action:** `@JsonEncrypted` values are bound to `json:` + the context, so a DTO no longer accepts values of a database column with the same name. Stored JSON written before is read only with `cripta.json.accept-legacy-context=true`. See [migration](docs/migration.md).
+  - A4: `FieldCipher` refuses contexts of the form `<name>|<number>:...`, which cripta reserves for its own associated data (e.g. the wrapping of tenant and subject keys).
+  - A5, **may need action:** keysets must hold the parameters cripta generates (AES-256-GCM, AES-256-SIV, HMAC-SHA256 with 32-byte tags, AES-256-GCM-HKDF 4 KB). Others, such as AES-128, stop the app at start-up unless `cripta.allow-nonstandard-keysets=true` (`CRIPTA_ALLOW_NONSTANDARD_KEYSETS`). `cripta rotate` accepts them, so you can rotate away.
+  - A6: `TenantCipher.evict(tenant)` and `SubjectCipher.evict(id)` drop a node's cached key at once, so a `forget` on another node takes effect without waiting for the cache TTL.
+  - A8: `TokenService` throws `CriptaException` instead of `NullPointerException` for null arguments.
+  - A9: new row tags bind the kind of id (integer, UUID, string, other), so `1L` and `"1"` no longer share a tag. Tags written before still verify, and are replaced when the row is next updated. A 1.2 node cannot verify tags written by 1.3.
+
 ## 1.2.0 — 2026-12-14
 
 - **Reindex job:** after rotating the MAC keyset, `POST /actuator/cripta` with `{"job":"reindex"}` recomputes every `@BlindIndex` and `@SearchIndex` column in the background, tenant keys included. `GET /actuator/cripta` lists them under `indexes`. `ColumnMigrator.reindex` and `reindexSearch` take a progress listener.

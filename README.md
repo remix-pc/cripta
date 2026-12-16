@@ -70,13 +70,14 @@ java -jar cripta-cli-all.jar keygen
 # CRIPTA_STREAMING_KEYSET=...  optional: StreamCipher
 ```
 
-To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp`, `cripta-kms-azure` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...`, `azure-kv://<vault>.vault.azure.net/keys/<name>` (RSA key with wrapKey/unwrapKey) or `vault-transit://key`.
+To keep the master key in a KMS instead, add `cripta-kms-aws`, `cripta-kms-gcp`, `cripta-kms-azure` or `cripta-kms-vault` and set `cripta.kms-uri` (or `CRIPTA_KMS_URI`) before running keygen. The URI looks like `aws-kms://arn:...`, `gcp-kms://projects/...`, `azure-kv://<vault>.vault.azure.net/keys/<name>` (RSA key with wrapKey/unwrapKey) or `vault-transit://key` (`VAULT_ADDR` must be `https://`, except on loopback or with `CRIPTA_VAULT_ALLOW_HTTP=true`).
 
 Set them as environment variables or as `cripta.master-key` and `cripta.keysets.<purpose>` (or `cripta.keysets.<purpose>-file`). Each keyset only turns on its own features.
 
 The app refuses to start in these cases:
 - a required keyset is missing;
 - a keyset is in cleartext and `cripta.allow-cleartext-keyset=true` isn't set (that setting is for local development only);
+- a keyset has a key with other parameters than the ones cripta generates, such as AES-128 imported from elsewhere, and `cripta.allow-nonstandard-keysets=true` (`CRIPTA_ALLOW_NONSTANDARD_KEYSETS`) isn't set. Turn it on only while you rotate to a standard key: `cripta rotate` accepts such keysets;
 - an entity uses `@BlindIndex` or `@RowTag` but doesn't declare `CriptaListener`.
 
 The `PasswordHasher` settings are `cripta.password.memory-kib`, `cripta.password.iterations`, `cripta.password.parallelism` and `cripta.password.pepper`.
@@ -110,7 +111,7 @@ record ClienteMessage(Long id, String nome, @JsonEncrypted String cpf, @JsonEncr
 // {"id":1,"nome":"Maria","cpf":"cripta1:AQ...","endereco":"cripta1:AU..."}
 ```
 
-Strings are encrypted as they are. Other types (numbers, dates, objects, lists) are written as JSON first. The context defaults to `SimpleClassName.property`. Reading rejects plaintext and values moved from another field. Use it on DTOs, not on entities: an entity's `@Encrypted` protects the database, and its API output stays plaintext.
+Strings are encrypted as they are. Other types (numbers, dates, objects, lists) are written as JSON first. The context is `json:` + `SimpleClassName.property` (or the annotation's `context`), so a value copied from a database column is rejected too. Reading rejects plaintext and values moved from another field. To read JSON written by 1.2 or earlier while you migrate, set `cripta.json.accept-legacy-context=true`. Use it on DTOs, not on entities: an entity's `@Encrypted` protects the database, and its API output stays plaintext.
 
 ## Rotating keys
 
@@ -164,7 +165,7 @@ With `cripta.audit.enabled=true`, cripta sends an event whenever an entity with 
 
 ## Forgetting a person
 
-With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default).
+With `cripta.subjects.enabled=true`, `SubjectCipher` keeps one key per person in `cripta_subject_key`, encrypted by the AEAD keyset. `forget(id)` deletes that key, and the person's values become noise everywhere, old backups included. This holds as long as nobody restores the deleted key from a backup. Other nodes can still read the data until their key cache expires (`cripta.subjects.cache-ttl`, 60 s by default), or until they call `evict(id)`.
 
 ## Limits
 

@@ -31,6 +31,14 @@ public final class TenantCipher {
         }
     }
 
+    /** The tenant has no key and the {@link TenantKeyPolicy} does not allow creating one. */
+    public static class TenantNotAllowedException extends CriptaException {
+        public TenantNotAllowedException() {
+            // No tenant id: refused ids are often made up by whoever sent the request.
+            super("This tenant has no key and the TenantKeyPolicy does not allow creating one");
+        }
+    }
+
     private final Keyring keyring;
 
     public TenantCipher(KeyProvider keys, SubjectKeyStore store) {
@@ -38,7 +46,15 @@ public final class TenantCipher {
     }
 
     public TenantCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock) {
-        this.keyring = new Keyring(keys, store, "tenant", cacheTtl, clock, TenantKeyMissingException::new);
+        this(keys, store, cacheTtl, clock, TenantKeyPolicy.ALLOW_ALL);
+    }
+
+    /** @param policy which tenants without a key may get one ({@link TenantKeyPolicy#ALLOW_ALL} by default) */
+    public TenantCipher(KeyProvider keys, SubjectKeyStore store, Duration cacheTtl, Clock clock,
+                        TenantKeyPolicy policy) {
+        java.util.Objects.requireNonNull(policy, "policy");
+        this.keyring = new Keyring(keys, store, "tenant", cacheTtl, clock, TenantKeyMissingException::new,
+                policy::mayCreateKey, owner -> new TenantNotAllowedException());
     }
 
     public String encrypt(String tenantId, String plaintext, String context) {
@@ -94,10 +110,29 @@ public final class TenantCipher {
         keyring.rotate(tenantId);
     }
 
-    /** True if the value was encrypted with the tenant's current primary key. */
+    /**
+     * Keeps only the tenant's primary key and returns how many older keys were removed. Each {@link #rotate} adds a
+     * key, so this is what lets a tenant be rotated again and again. <strong>Irreversible:</strong> values still
+     * under a removed key become unreadable, so first re-encrypt every value of the tenant, in every place that
+     * stores them ({@link ColumnMigrator#reencryptTenantValues}; with Hibernate, the tenant rotation job).
+     * <p>
+     * In a cluster that is not enough: another node may still encrypt with a key it cached before the rotation, and
+     * those writes would become unreadable. Pause the tenant's writes and rotations, let in-flight requests finish,
+     * make sure no node caches an older key (wait for the cache TTL, {@link #evict} on every node, or restart), run
+     * a final re-encryption, and only then call this. If the tenant is rotated while this runs, nothing is removed
+     * and it throws {@link CriptaException}: re-encrypt again before retrying.
+     */
+    public int removeOlderKeys(String tenantId) {
+        return keyring.removeOlderKeys(tenantId);
+    }
+
+    /** True if the value was encrypted with the tenant's current primary key. False for a malformed value. */
     public boolean usesPrimaryKey(String tenantId, String stored) {
-        return isTenantValue(stored)
-                && keyring.usesPrimaryKey(tenantId, B64D.decode(stored.substring(TEXT_PREFIX.length())), 0);
+        if (!isTenantValue(stored)) {
+            return false;
+        }
+        byte[] ct = Primitives.decodeOrNull(B64D, stored.substring(TEXT_PREFIX.length()));
+        return ct != null && keyring.usesPrimaryKey(tenantId, ct, 0);
     }
 
     public boolean usesPrimaryKey(String tenantId, byte[] stored) {
@@ -113,9 +148,20 @@ public final class TenantCipher {
         return keyring.wrapStatus(500);
     }
 
-    /** Deletes the tenant's key: all its values become unreadable. Irreversible. */
+    /**
+     * Deletes the tenant's key: all its values become unreadable. Irreversible. Other nodes keep the key cached until
+     * their cache expires ({@code cacheTtl}) or they call {@link #evict}.
+     */
     public boolean forget(String tenantId) {
         return keyring.delete(tenantId);
+    }
+
+    /**
+     * Drops this node's cached key of the tenant, so a {@link #forget} or {@link #rotate} done on another node takes
+     * effect here at once, for example on a "tenant forgotten" message. Changes nothing in the store.
+     */
+    public void evict(String tenantId) {
+        keyring.evict(tenantId);
     }
 
     public static boolean isTenantValue(String stored) {

@@ -50,6 +50,20 @@ class CriptaJackson2ModuleTest {
         assertThat(jackson2.readValue(jackson3.writeValueAsString(pedido), Pedido.class)).isEqualTo(pedido);
     }
 
+    /** Audit finding A12: JSON contexts start with "json:", so database column values are not accepted. */
+    @Test
+    void databaseColumnValuesAreRejectedUnlessLegacyContextsAreAccepted() throws Exception {
+        String fromDatabase = "{\"id\":1,\"cpf\":\"" + cipher.encrypt("123.456.789-09", "Pedido.cpf") + "\"}";
+        ObjectMapper legacy = new ObjectMapper().registerModule(new JavaTimeModule())
+                .registerModule(new CriptaJackson2Module(cipher, true));
+
+        assertThatThrownBy(() -> jackson2.readValue(fromDatabase, Pedido.class)).isInstanceOf(InvalidFormatException.class);
+        assertThat(legacy.readValue(fromDatabase, Pedido.class).cpf()).isEqualTo("123.456.789-09");
+        String json = jackson2.writeValueAsString(pedido);
+        String cpf = json.substring(json.indexOf("\"cpf\":\"") + 7);
+        assertThat(cipher.decrypt(cpf.substring(0, cpf.indexOf('"')), "json:Pedido.cpf")).isEqualTo("123.456.789-09");
+    }
+
     @Test
     void plaintextIsRejected() {
         assertThatThrownBy(() -> jackson2.readValue("{\"id\":1,\"cpf\":\"123\"}", Pedido.class))

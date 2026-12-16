@@ -56,11 +56,11 @@ class CriptaJacksonModuleTest {
     }
 
     @Test
-    void stringsUseTheSameFormatAsDatabaseColumns() {
+    void stringsUseTheSameFormatAsDatabaseColumnsUnderAJsonContext() {
         JsonNode tree = mapper.readTree(mapper.writeValueAsString(pedido));
 
-        assertThat(cipher.decrypt(tree.get("cpf").asString(), "Pedido.cpf")).isEqualTo("123.456.789-09");
-        assertThat(cipher.decrypt(tree.get("obs").asString(), "pedido-obs-v1")).isEqualTo("frágil");
+        assertThat(cipher.decrypt(tree.get("cpf").asString(), "json:Pedido.cpf")).isEqualTo("123.456.789-09");
+        assertThat(cipher.decrypt(tree.get("obs").asString(), "json:pedido-obs-v1")).isEqualTo("frágil");
     }
 
     @Test
