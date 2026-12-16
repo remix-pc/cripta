@@ -42,6 +42,8 @@ class VaultSecurityAuditTest {
         server.start();
         System.setProperty("VAULT_ADDR", "http://127.0.0.1:" + server.getAddress().getPort());
         System.setProperty("VAULT_TOKEN", "s.audit-token");
+        // Wins over the environment and over other tests; the opt-in test sets it to true itself.
+        System.setProperty("CRIPTA_VAULT_ALLOW_HTTP", "false");
     }
 
     @AfterEach

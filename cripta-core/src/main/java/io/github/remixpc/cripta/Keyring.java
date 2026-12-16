@@ -166,10 +166,20 @@ final class Keyring {
      */
     int removeOlderKeys(String owner) {
         requireOwner(owner);
+        Integer expectedPrimary = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             String json = store.load(owner).orElseThrow(() -> missing.apply(owner));
             try {
-                KeysetHandle.Builder builder = KeysetHandle.newBuilder(unwrap(owner, json));
+                KeysetHandle current = unwrap(owner, json);
+                int primary = current.getPrimary().getId();
+                if (expectedPrimary == null) {
+                    expectedPrimary = primary;
+                } else if (expectedPrimary != primary) {
+                    // A concurrent rotation: values were re-encrypted for the old primary, which would now be removed.
+                    throw new CriptaException("The key of " + describe(owner) + " was rotated while its older keys"
+                            + " were being removed; nothing was removed. Re-encrypt its values, then try again.");
+                }
+                KeysetHandle.Builder builder = KeysetHandle.newBuilder(current);
                 int removed = 0;
                 for (int i = builder.size() - 1; i >= 0; i--) {
                     if (!builder.getAt(i).isPrimary()) {

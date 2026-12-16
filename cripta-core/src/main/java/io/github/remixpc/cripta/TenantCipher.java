@@ -115,6 +115,12 @@ public final class TenantCipher {
      * key, so this is what lets a tenant be rotated again and again. <strong>Irreversible:</strong> values still
      * under a removed key become unreadable, so first re-encrypt every value of the tenant, in every place that
      * stores them ({@link ColumnMigrator#reencryptTenantValues}; with Hibernate, the tenant rotation job).
+     * <p>
+     * In a cluster that is not enough: another node may still encrypt with a key it cached before the rotation, and
+     * those writes would become unreadable. Pause the tenant's writes and rotations, let in-flight requests finish,
+     * make sure no node caches an older key (wait for the cache TTL, {@link #evict} on every node, or restart), run
+     * a final re-encryption, and only then call this. If the tenant is rotated while this runs, nothing is removed
+     * and it throws {@link CriptaException}: re-encrypt again before retrying.
      */
     public int removeOlderKeys(String tenantId) {
         return keyring.removeOlderKeys(tenantId);

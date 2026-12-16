@@ -269,20 +269,27 @@ public class CriptaRotation {
         job.set(new JobState(failed ? "failed" : "done", running.startedAt(), clock.instant(), Map.copyOf(progress)));
     }
 
-    private boolean rewrapOwnerKeys(Map<String, ColumnProgress> progress) {
+    /** Tenant and subject keys are re-wrapped independently: a failure in one does not skip the other. */
+    boolean rewrapOwnerKeys(Map<String, ColumnProgress> progress) {
+        boolean ok = true;
+        if (tenants != null) {
+            ok &= rewrap("tenant keys", tenants::rewrapKeys, progress);
+        }
+        if (subjects != null) {
+            ok &= rewrap("subject keys", subjects::rewrapKeys, progress);
+        }
+        return ok;
+    }
+
+    private boolean rewrap(String name, java.util.function.LongSupplier rewrapKeys,
+                           Map<String, ColumnProgress> progress) {
         try {
-            if (tenants != null) {
-                long n = tenants.rewrapKeys();
-                progress.put("tenant keys", new ColumnProgress("done", n, n, 0, null));
-            }
-            if (subjects != null) {
-                long n = subjects.rewrapKeys();
-                progress.put("subject keys", new ColumnProgress("done", n, n, 0, null));
-            }
+            long n = rewrapKeys.getAsLong();
+            progress.put(name, new ColumnProgress("done", n, n, 0, null));
             return true;
         } catch (RuntimeException e) {
-            progress.put("owner keys", new ColumnProgress("failed", 0, 0, 0, e.getMessage()));
-            log.log(System.Logger.Level.WARNING, "cripta: re-wrapping tenant/subject keys failed: {0}", e.getMessage());
+            progress.put(name, new ColumnProgress("failed", 0, 0, 0, e.getMessage()));
+            log.log(System.Logger.Level.WARNING, "cripta: re-wrapping " + name + " failed: {0}", e.getMessage());
             return false;
         }
     }

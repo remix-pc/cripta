@@ -122,7 +122,8 @@ public class CriptaProducers {
             throw new CriptaException("cripta: tenant keys are disabled. Set cripta.tenants.enabled=true.");
         }
         return new TenantCipher(keys, store(dataSource, t.table(), t.createTable()), t.cacheTtl(), Clock.systemUTC(),
-                policy.isResolvable() ? policy.get() : TenantKeyPolicy.ALLOW_ALL);
+                // Only a missing policy falls back; two policies fail resolution instead of disabling the check.
+                policy.isUnsatisfied() ? TenantKeyPolicy.ALLOW_ALL : policy.get());
     }
 
     /** Fails when {@code cripta.subjects.enabled} is false. */

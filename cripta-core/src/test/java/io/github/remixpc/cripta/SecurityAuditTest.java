@@ -251,6 +251,40 @@ class SecurityAuditTest {
         assertThatThrownBy(() -> tenants.decrypt("acme", old, "c")).isInstanceOf(CriptaException.class);
     }
 
+    @Test
+    void a7_aConcurrentRotationAbortsRemovingOlderKeys() {
+        StaticKeyProvider keys = TestKeys.all();
+        MapStore inner = new MapStore();
+        TenantCipher other = new TenantCipher(keys, inner, Duration.ZERO, Clock.systemUTC());
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean();
+        SubjectKeyStore racing = new SubjectKeyStore() {
+            @Override public Optional<String> load(String id) { return inner.load(id); }
+            @Override public boolean saveIfAbsent(String id, String keyset) { return inner.saveIfAbsent(id, keyset); }
+            @Override public boolean delete(String id) { return inner.delete(id); }
+            @Override public List<String> ids(String after, int limit) { return inner.ids(after, limit); }
+
+            @Override
+            public boolean replace(String id, String expected, String replacement) {
+                if (armed.compareAndSet(true, false)) {
+                    other.rotate(id); // another node rotates between the read and the compare-and-set
+                }
+                return inner.replace(id, expected, replacement);
+            }
+        };
+        TenantCipher tenants = new TenantCipher(keys, racing, Duration.ZERO, Clock.systemUTC());
+        String underK1 = tenants.encrypt("acme", "k1", "c");
+        tenants.rotate("acme");
+        String underK2 = tenants.encrypt("acme", "k2", "c"); // "re-encrypted" for K2, then pruning starts
+
+        armed.set(true);
+        assertThatThrownBy(() -> tenants.removeOlderKeys("acme"))
+                .isInstanceOf(CriptaException.class).hasMessageContaining("rotated");
+
+        // Nothing was removed: K2, now an older key, still reads the values migrated to it
+        assertThat(tenants.decrypt("acme", underK2, "c")).isEqualTo("k2");
+        assertThat(tenants.decrypt("acme", underK1, "c")).isEqualTo("k1");
+    }
+
     // ---- A8 (fixed): TokenService rejects null input with CriptaException ----
 
     @Test
