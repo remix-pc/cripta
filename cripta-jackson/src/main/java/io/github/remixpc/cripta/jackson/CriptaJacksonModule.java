@@ -109,8 +109,12 @@ public final class CriptaJacksonModule extends SimpleModule {
             if (context == null) {
                 throw new CriptaException("@JsonEncrypted needs a property");
             }
-            String plain = value instanceof String s ? s : ctxt.valueToTree(value).toString();
-            gen.writeString(cipher.encrypt(plain, context));
+            try {
+                String plain = value instanceof String s ? s : ctxt.valueToTree(value).toString();
+                gen.writeString(cipher.encrypt(plain, context));
+            } catch (Exception ignored) {
+                throw new CriptaException("CRIPTA-1003: Cannot encode protected property");
+            }
         }
     }
 
@@ -137,20 +141,25 @@ public final class CriptaJacksonModule extends SimpleModule {
         public Object deserialize(JsonParser p, DeserializationContext ctxt) throws JacksonException {
             if (p.currentToken() != JsonToken.VALUE_STRING || !FieldCipher.isEncrypted(p.getString())) {
                 // Never echo the value: it may be plaintext that should have been encrypted.
-                throw InvalidFormatException.from(p, "@JsonEncrypted property '" + context
-                        + "' must be a cripta-encrypted string", null, type.getRawClass());
+                throw InvalidFormatException.from(null, "@JsonEncrypted property must be a cripta-encrypted string", null, type.getRawClass());
             }
             String plain;
             try {
                 plain = decrypt(p.getString());
             } catch (CriptaException e) {
-                throw InvalidFormatException.from(p, e.getMessage(), null, type.getRawClass());
+                throw InvalidFormatException.from(null, "Invalid protected property", null, type.getRawClass());
             }
             if (type.hasRawClass(String.class)) {
                 return plain;
             }
-            JsonNode tree = PLAIN_READER.readTree(plain);
-            return ctxt.readTreeAsValue(tree, type);
+            try {
+                JsonNode tree = PLAIN_READER.readTree(plain);
+                return ctxt.readTreeAsValue(tree, type);
+            } catch (Exception ignored) {
+                // Conversion exceptions can retain decrypted input in nested causes.
+                throw InvalidFormatException.from(null, "CRIPTA-1004: Cannot decode protected property",
+                        null, type.getRawClass());
+            }
         }
 
         private String decrypt(String stored) {

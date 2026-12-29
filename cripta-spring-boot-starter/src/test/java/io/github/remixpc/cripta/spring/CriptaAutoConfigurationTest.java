@@ -16,8 +16,42 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class CriptaAutoConfigurationTest {
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(CriptaAutoConfiguration.class));
+    private final ApplicationContextRunner defaults = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(CriptaAutoConfiguration.class, StrictAutoConfiguration.class));
+    private final ApplicationContextRunner runner = defaults.withPropertyValues("cripta.security.strict-mode=false");
+
+    @Test
+    void relayHasNoFieldDecryptionOrLegacySettings() throws Exception {
+        var directory = new io.github.remixpc.cripta.e2ee.DeviceDirectory();
+        defaults.run(ctx -> assertThat(ctx).hasFailed());
+        var strict = defaults.withPropertyValues("cripta.e2ee.role=relay");
+        strict.run(ctx -> assertThat(ctx).hasFailed());
+        var relay = strict.withBean(io.github.remixpc.cripta.e2ee.Relay.class,
+                () -> new io.github.remixpc.cripta.e2ee.Relay(directory, java.time.Clock.systemUTC(), (a,b) -> false));
+        relay.run(ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(FieldCipher.class)
+                .doesNotHaveBean(io.github.remixpc.cripta.BlindIndexer.class));
+        relay.withPropertyValues("cripta.security.strict-mode=typo").run(ctx -> assertThat(ctx).hasFailed());
+        var secret = io.github.remixpc.cripta.e2ee.DeviceKeys.DECRYPTION.generate();
+        relay.withBean(com.google.crypto.tink.KeysetHandle.class, () -> secret)
+                .run(ctx -> assertThat(ctx).hasFailed());
+        relay.withPropertyValues("cripta.json.accept-legacy-context=true").run(ctx -> assertThat(ctx).hasFailed());
+        relay.withPropertyValues("cripta.keysets.daead=forbidden").run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    void annotationBlindMapperCannotReadConfigurationSecrets() {
+        var settings = new CriptaProperties();
+        settings.setMasterKey("SETTINGS_CANARY");
+        settings.getPassword().setPepper("SETTINGS_CANARY");
+        settings.setKmsUri("SETTINGS_CANARY");
+        settings.getKeysets().setAead("SETTINGS_CANARY");
+        var mapper = tools.jackson.databind.json.JsonMapper.builder()
+                .disable(tools.jackson.databind.MapperFeature.USE_ANNOTATIONS)
+                .changeDefaultVisibility(v -> v.with(com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY))
+                .disable(tools.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS).build();
+        assertThat(mapper.writeValueAsString(settings)).doesNotContain("SETTINGS_CANARY");
+        assertThat(settings.toString()).doesNotContain("SETTINGS_CANARY");
+    }
 
     @Test
     void loadsEncryptedKeysetWithMasterKey() {

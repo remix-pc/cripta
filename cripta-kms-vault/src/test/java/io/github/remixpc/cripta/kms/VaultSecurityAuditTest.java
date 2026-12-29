@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Security audit, December 2026 (see docs/security-audit-2026-12.md), finding A11 (fixed): the Vault provider sent
  * its token over plain http to any host and accepted "." and ".." in the URI. Now plain http is only accepted for a
- * loopback address or with {@code CRIPTA_VAULT_ALLOW_HTTP=true}, dot segments are rejected, and only well-formed
+ * loopback address, dot segments are rejected, and only well-formed
  * Transit ciphertexts are sent. No Docker needed: a local HTTP server records what the provider sends.
  */
 class VaultSecurityAuditTest {
@@ -74,11 +74,12 @@ class VaultSecurityAuditTest {
     }
 
     @Test
-    void a11_plainHttpCanBeAllowedExplicitly() {
+    void a11_legacyOverrideCannotExposeToken() {
         System.setProperty("VAULT_ADDR", "http://vault.example.com:8200");
         System.setProperty("CRIPTA_VAULT_ALLOW_HTTP", "true");
 
-        assertThatCode(() -> new VaultKmsProvider().aead("vault-transit://cripta")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> new VaultKmsProvider().aead("vault-transit://cripta"))
+                .isInstanceOf(CriptaException.class).hasMessageContaining("https");
     }
 
     @Test

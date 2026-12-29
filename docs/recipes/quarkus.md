@@ -1,20 +1,20 @@
 # Quarkus
 
-Add the extension (Quarkus 3.40 or 4.0):
+Use this field encryption extension in trusted applications. The Spring strict-mode switch does not apply. For [end-to-end messaging](../e2ee.md) use the standalone API. The default build uses Quarkus 3.40.2.
 
 ```xml
 <dependency>
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-quarkus</artifactId>
-  <version>1.3.0</version>
+  <version>2.0.0</version>
 </dependency>
 ```
 
 ```properties
 cripta.master-key=${CRIPTA_MASTER_KEY}
 cripta.keysets.aead=${CRIPTA_AEAD_KEYSET}
-cripta.keysets.mac=${CRIPTA_MAC_KEYSET}      # optional: @BlindIndex, @SearchIndex, @RowTag, signed tokens
-cripta.keysets.daead=${CRIPTA_DAEAD_KEYSET}  # optional: deterministic mode
+cripta.keysets.mac=${CRIPTA_MAC_KEYSET}
+cripta.keysets.daead=${CRIPTA_DAEAD_KEYSET}
 ```
 
 The property names are the same as in Spring Boot, and keysets also come from the `CRIPTA_<PURPOSE>_KEYSET` variables. Entities use the JPA annotations (`@Encrypted`, `@BlindIndex`, `@RowTag`, `@EntityListeners(CriptaListener.class)`), and the same columns can be read by a Spring app.
@@ -26,15 +26,15 @@ The property names are the same as in Spring Boot, and keysets also come from th
 ## Tenant and per-person keys
 
 ```properties
-cripta.tenants.enabled=true     # one key per tenant, in table cripta_tenant_key
-cripta.subjects.enabled=true    # SubjectCipher: one key per person, forget() erases it
+cripta.tenants.enabled=true
+cripta.subjects.enabled=true
 ```
 
 The tenant comes from Hibernate multi-tenancy (`@TenantId`) or from `CriptaTenant.run(tenant, ...)`. Mark the tenant field with `@TenantId` or `@TenantColumn` so that one tenant's rows can be re-encrypted after rotating its key.
 
 ## Rotation
 
-`CriptaRotation` runs the same background jobs as the Spring actuator endpoint. The extension adds no HTTP endpoint: expose the jobs in your own resource, behind your own security.
+`CriptaRotation` runs the same background jobs as the Spring actuator endpoint. The extension adds no HTTP endpoint: expose the jobs in your own resource, behind your own security. Disable request-body logging and authorize each tenant operation.
 
 ```java
 @Path("/admin/cripta")
@@ -47,7 +47,7 @@ public class CriptaAdmin {
     }
     @POST @Path("/reencrypt") public boolean reencrypt() { return rotation.startReencrypt(); }       // after AEAD/DAEAD
     @POST @Path("/reindex") public boolean reindex() { return rotation.startReindex(); }             // after MAC
-    @POST @Path("/tenant/{id}") public boolean tenant(@PathParam("id") String id) { return rotation.startTenantRotation(id); }
+    @POST @Path("/tenant") @Consumes("text/plain") public boolean tenant(String id) { return rotation.startTenantRotation(id); }
 }
 ```
 
@@ -56,5 +56,5 @@ public class CriptaAdmin {
 ## Notes
 
 - **Fails fast:** without an AEAD keyset, the app does not start.
-- **Native images:** supported. CI builds a native app with the extension and runs its tests against Postgres. `@Encrypted` records and objects are stored as JSON: annotate those types with `@RegisterForReflection`, as for any Jackson type in a native image.
-- **Quarkus 4.0:** the extension and its tests pass on 4.0. Quarkus 4 ships Hibernate ORM 8.0, which is still a release candidate, so treat it as a preview.
+- **Native images:** the native profile is separate from the default JVM verification. `@Encrypted` records and objects are stored as JSON: annotate those types with `@RegisterForReflection`, as for any Jackson type in a native image.
+- **Quarkus 4.0:** preview only. Validate separately before changing the platform version.

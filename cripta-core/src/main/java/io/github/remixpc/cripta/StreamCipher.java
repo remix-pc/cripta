@@ -19,7 +19,7 @@ import java.security.GeneralSecurityException;
 public final class StreamCipher {
     static final int VERSION = 0x01;
 
-    private final StreamingAead streamingAead;
+    private final transient StreamingAead streamingAead;
 
     public StreamCipher(KeyProvider keys) {
         this.streamingAead = Primitives.get(keys, Purpose.STREAMING, StreamingAead.class);
@@ -31,7 +31,7 @@ public final class StreamCipher {
         try {
             return streamingAead.newEncryptingStream(out, Primitives.associatedData("stream", context));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Could not start encryption for context '" + context + "'", e);
+            throw new CriptaException("Could not start encryption", e);
         }
     }
 
@@ -39,12 +39,12 @@ public final class StreamCipher {
     public InputStream decrypting(InputStream in, String context) throws IOException {
         int version = in.read();
         if (version != VERSION) {
-            throw new CriptaException("Stream for context '" + context + "' is not in cripta stream format");
+            throw new CriptaException("Stream is not in cripta stream format");
         }
         try {
             return streamingAead.newDecryptingStream(in, Primitives.associatedData("stream", context));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Could not start decryption for context '" + context + "'", e);
+            throw new CriptaException("Could not start decryption", e);
         }
     }
 

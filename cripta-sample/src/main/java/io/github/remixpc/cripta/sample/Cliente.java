@@ -1,6 +1,5 @@
 package io.github.remixpc.cripta.sample;
 
-import io.github.remixpc.cripta.Masker;
 import io.github.remixpc.cripta.Normalize;
 import io.github.remixpc.cripta.hibernate.BlindIndex;
 import io.github.remixpc.cripta.hibernate.CriptaListener;
@@ -96,10 +95,8 @@ public class Cliente {
     public String getSenhaHash() { return senhaHash; }
     public void setSenhaHash(String senhaHash) { this.senhaHash = senhaHash; }
 
-    /** Safe for logs: sensitive fields are masked. */
     @Override
     public String toString() {
-        return "Cliente[id=" + id + ", nome=" + nome + ", cpf=" + Masker.cpf(cpf)
-                + ", telefone=" + Masker.phone(telefone) + ", email=" + Masker.email(email) + "]";
+        return "Cliente[REDACTED]";
     }
 }

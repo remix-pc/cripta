@@ -31,7 +31,7 @@ public final class FieldCipher {
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
 
-    private final Aead aead;
+    private final transient Aead aead;
     private final int primaryKeyId;
 
     public FieldCipher(KeyProvider keys) {
@@ -71,13 +71,13 @@ public final class FieldCipher {
             return null;
         }
         if (!isEncrypted(stored)) {
-            throw new CriptaException("Value for context '" + context + "' is not in cripta format");
+            throw new CriptaException("Value is not in cripta format");
         }
         byte[] ciphertext;
         try {
             ciphertext = B64D.decode(stored.substring(TEXT_PREFIX.length()));
         } catch (IllegalArgumentException e) {
-            throw new CriptaException("Value for context '" + context + "' is not valid Base64url");
+            throw new CriptaException("Value is not valid Base64url");
         }
         byte[] raw = open(ciphertext, context);
         try {
@@ -113,7 +113,7 @@ public final class FieldCipher {
             return null;
         }
         if (stored.length < 2 || stored[0] != BINARY_VERSION) {
-            throw new CriptaException("Value for context '" + context + "' is not in cripta binary format");
+            throw new CriptaException("Value is not in cripta binary format");
         }
         return open(Arrays.copyOfRange(stored, 1, stored.length), context);
     }
@@ -142,7 +142,7 @@ public final class FieldCipher {
         try {
             return aead.encrypt(plaintext, associatedData(context));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Encryption failed for context '" + context + "'", e);
+            throw new CriptaException("Encryption failed", e);
         }
     }
 
@@ -151,8 +151,7 @@ public final class FieldCipher {
             return aead.decrypt(ciphertext, associatedData(context));
         } catch (GeneralSecurityException e) {
             // Do not chain the cause: it adds nothing and some providers echo input sizes.
-            throw new CriptaException("Decryption failed for context '" + context
-                    + "' (wrong key, wrong context or tampered value)");
+            throw new CriptaException("Decryption failed (wrong key, wrong context or tampered value)");
         }
     }
 

@@ -10,6 +10,8 @@ public class CriptaException extends RuntimeException {
     }
 
     public CriptaException(String message, Throwable cause) {
-        super(message, cause);
+        // Provider, JDBC and parser exceptions may retain the entire input in their messages.
+        // Keep the overload for binary compatibility but never attach those exceptions.
+        super(message, null);
     }
 }

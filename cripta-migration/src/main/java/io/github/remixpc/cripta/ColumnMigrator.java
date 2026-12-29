@@ -189,8 +189,8 @@ public final class ColumnMigrator {
                     return null;
                 }
                 byte[] plain = isBinaryEncrypted(stored)
-                        ? readable(spec, id, () -> fieldCipher.decryptBytes(stored, spec.context()))
-                        : plaintextAllowed(spec, id, stored);
+                        ? readable(spec, () -> fieldCipher.decryptBytes(stored, spec.context()))
+                        : plaintextAllowed(spec, stored);
                 return fieldCipher.encryptBytes(plain, spec.context());
             }
             String stored = (String) value;
@@ -199,16 +199,16 @@ public final class ColumnMigrator {
                     return null;
                 }
                 String plain = DeterministicCipher.isEncrypted(stored)
-                        ? readable(spec, id, () -> deterministicCipher.decrypt(stored, spec.context()))
-                        : plaintextAllowed(spec, id, stored);
+                        ? readable(spec, () -> deterministicCipher.decrypt(stored, spec.context()))
+                        : plaintextAllowed(spec, stored);
                 return deterministicCipher.encrypt(plain, spec.context());
             }
             if (fieldCipher.usesPrimaryKey(stored)) {
                 return null;
             }
             String plain = FieldCipher.isEncrypted(stored)
-                    ? readable(spec, id, () -> fieldCipher.decrypt(stored, spec.context()))
-                    : plaintextAllowed(spec, id, stored);
+                    ? readable(spec, () -> fieldCipher.decrypt(stored, spec.context()))
+                    : plaintextAllowed(spec, stored);
             return fieldCipher.encrypt(plain, spec.context());
         }, listener);
     }
@@ -301,7 +301,7 @@ public final class ColumnMigrator {
             String plain;
             if (TenantCipher.isTenantValue(stored)) {
                 if (tenants == null || tenant == null) {
-                    throw new CriptaException("Row " + idColumn + "=" + id + " in " + table + "." + sourceColumn
+                    throw new CriptaException("Row in " + table + "." + sourceColumn
                             + " is under a tenant key: pass the tenant column");
                 }
                 plain = tenants.decrypt(tenant, stored, sourceContext);
@@ -411,24 +411,30 @@ public final class ColumnMigrator {
             } finally {
                 connection.setAutoCommit(autoCommit);
             }
+        } catch (SQLException ignored) {
+            // BatchUpdateException can include SQL parameter values and nested driver exceptions.
+            throw new SQLException("Migration database operation failed");
+        } catch (RuntimeException failure) {
+            if (failure instanceof CriptaException && failure.getSuppressed().length == 0) throw failure;
+            throw new CriptaException("Migration operation failed");
         }
     }
 
-    private static <T> T plaintextAllowed(ReencryptSpec spec, Object id, T value) {
+    private static <T> T plaintextAllowed(ReencryptSpec spec, T value) {
         if (!spec.fromPlaintext()) {
-            throw new CriptaException("Row " + spec.idColumn() + "=" + id + " in " + spec.table() + "." + spec.column()
+            throw new CriptaException("Row in " + spec.table() + "." + spec.column()
                     + " is not encrypted. Run with fromPlaintext to encrypt existing plaintext.");
         }
         return value;
     }
 
-    /** Decrypts, naming the row if the value is corrupted or under a key no longer in the keyset. */
-    private static <T> T readable(ReencryptSpec spec, Object id, java.util.function.Supplier<T> decrypt) {
+    /** Report only schema metadata because row identifiers can contain personal data. */
+    private static <T> T readable(ReencryptSpec spec, java.util.function.Supplier<T> decrypt) {
         try {
             return decrypt.get();
         } catch (CriptaException e) {
-            throw new CriptaException("Row " + spec.idColumn() + "=" + id + " in " + spec.table() + "." + spec.column()
-                    + " cannot be decrypted: " + e.getMessage() + ". Fix or clear that value, then run again.");
+            throw new CriptaException("Row in " + spec.table() + "." + spec.column()
+                    + " cannot be decrypted. Check the source data and keys before retrying.");
         }
     }
 
@@ -451,7 +457,7 @@ public final class ColumnMigrator {
     private static void identifiers(String... names) {
         for (String name : names) {
             if (name == null || !IDENTIFIER.matcher(name).matches()) {
-                throw new CriptaException("Invalid SQL identifier: " + name);
+                throw new CriptaException("Invalid SQL identifier");
             }
         }
     }

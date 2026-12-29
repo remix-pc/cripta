@@ -1,6 +1,12 @@
 package io.github.remixpc.cripta.sample;
 
 import io.github.remixpc.cripta.FieldCipher;
+import io.github.remixpc.cripta.e2ee.DeviceDirectory;
+import io.github.remixpc.cripta.e2ee.DeviceKeys;
+import io.github.remixpc.cripta.e2ee.Recipient;
+import io.github.remixpc.cripta.e2ee.Relay;
+import io.github.remixpc.cripta.e2ee.ReplayStore;
+import io.github.remixpc.cripta.e2ee.Sender;
 import io.github.remixpc.cripta.Keysets;
 import io.github.remixpc.cripta.MasterKey;
 import io.github.remixpc.cripta.PasswordHasher;
@@ -32,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
+@SpringBootTest(properties = "cripta.security.strict-mode=false")
 @Testcontainers
 class ClienteEncryptionE2eTest {
 
@@ -113,7 +119,7 @@ class ClienteEncryptionE2eTest {
         assertThat(loaded.getCpf()).isEqualTo("123.456.789-09");
         assertThat(loaded.getNascimento()).isEqualTo(LocalDate.of(1990, 5, 17));
         assertThat(new String(loaded.getDocumento())).isEqualTo("RG 12.345.678-9");
-        assertThat(loaded.toString()).contains("***.***.***-09").doesNotContain("123.456");
+        assertThat(loaded.toString()).contains("REDACTED").doesNotContain("123.456");
     }
 
     /** Regression: a shared type instance used to encrypt every column with the last column's context. */
@@ -250,13 +256,51 @@ class ClienteEncryptionE2eTest {
     }
 
     @Test
+    void relayStoresOpaqueBytesInPostgresAndRecipientClaimsOnce() throws Exception {
+        var source = java.util.UUID.randomUUID();
+        var target = java.util.UUID.randomUUID();
+        var clock = java.time.Clock.systemUTC();
+        var signing = DeviceKeys.SIGNING.generate();
+        var privateKey = DeviceKeys.DECRYPTION.generate();
+        var db = jdbc.getDataSource();
+        jdbc.execute("create table cripta_revoked(device_id varchar(36) primary key)");
+        jdbc.execute("create table cripta_replay(sender varchar(36),recipient varchar(36),"
+                + "message_id varchar(36),expires bigint,primary key(sender,recipient,message_id))");
+        jdbc.execute("create table encrypted_inbox(body bytea not null)");
+        var devices = new DeviceDirectory(db);
+        devices.enroll(source, signing.getPublicKeysetHandle());
+        devices.enroll(target, privateKey.getPublicKeysetHandle());
+        java.util.function.BiPredicate<java.util.UUID, java.util.UUID> route =
+                (a, b) -> source.equals(a) && target.equals(b);
+        var sender = new Sender(source, signing, devices, clock);
+        var relay = new Relay(devices, clock, route);
+        var receiver = new Recipient(target, privateKey, devices, clock, route, ReplayStore.jdbc(db));
+        String canary = "UNANNOTATED_FUTURE_FIELD_812453";
+        var plain = json.writeValueAsBytes(java.util.Map.of("futureField", canary));
+        var message = sender.seal(plain, target, java.time.Duration.ofMinutes(2));
+        relay.verify(message.bytes()).forward(body -> jdbc.update("insert into encrypted_inbox values (?)", body));
+        var stored = jdbc.queryForObject("select body from encrypted_inbox", byte[].class);
+        assertThat(stored).isEqualTo(message.bytes());
+        assertThat(new String(stored, java.nio.charset.StandardCharsets.UTF_8)).doesNotContain(canary);
+        try (var opened = receiver.open(stored)) {
+            assertThat(opened.reveal()).isEqualTo(plain);
+        }
+        assertThatThrownBy(() -> receiver.open(stored)).isInstanceOf(java.security.GeneralSecurityException.class);
+    }
+
+    @Test
     void jsonMessagesCarrySensitiveFieldsEncrypted() {
         ClienteMessage msg = new ClienteMessage(1L, "Maria", "123.456.789-09", LocalDate.of(1990, 5, 17));
 
+        assertThat(msg.toString()).isEqualTo("ClienteMessage[REDACTED]");
         String body = json.writeValueAsString(msg);
 
-        assertThat(body).contains("\"nome\":\"Maria\"").doesNotContain("123.456", "1990");
-        assertThat(json.readValue(body, ClienteMessage.class)).isEqualTo(msg);
+        assertThat(body).doesNotContain("Maria", "123.456", "1990");
+        var read = json.readValue(body, ClienteMessage.class);
+        assertThat(read.id()).isEqualTo(msg.id());
+        assertThat(read.nome()).isEqualTo(msg.nome());
+        assertThat(read.cpf()).isEqualTo(msg.cpf());
+        assertThat(read.nascimento()).isEqualTo(msg.nascimento());
     }
 
     @Autowired io.github.remixpc.cripta.spring.rotation.CriptaEndpoint criptaEndpoint;

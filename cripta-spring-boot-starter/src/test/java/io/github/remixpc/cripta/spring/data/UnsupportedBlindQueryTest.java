@@ -18,7 +18,7 @@ class UnsupportedBlindQueryTest {
         String mac = Keysets.toEncryptedJson(Keysets.generate(Purpose.MAC), MasterKey.fromBase64(master), Purpose.MAC);
 
         Throwable failure = org.assertj.core.api.Assertions.catchThrowable(() -> new SpringApplicationBuilder(BadApp.class)
-                .properties("cripta.master-key=" + master, "cripta.keysets.aead=" + aead, "cripta.keysets.mac=" + mac,
+                .properties("cripta.security.strict-mode=false", "cripta.master-key=" + master, "cripta.keysets.aead=" + aead, "cripta.keysets.mac=" + mac,
                         "spring.datasource.url=jdbc:h2:mem:bad", "spring.jpa.hibernate.ddl-auto=create-drop",
                         "spring.main.banner-mode=off")
                 .run());

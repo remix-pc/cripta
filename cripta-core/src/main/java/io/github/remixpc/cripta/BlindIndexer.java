@@ -20,7 +20,7 @@ public final class BlindIndexer {
     public static final int DEFAULT_BYTES = 16;
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
 
-    private final Mac mac;
+    private final transient Mac mac;
 
     /** Uses the MAC keyset of {@code keys}. */
     public BlindIndexer(KeyProvider keys) {
@@ -52,7 +52,7 @@ public final class BlindIndexer {
         try {
             return B64.encodeToString(Arrays.copyOf(mac.computeMac(input), bytes));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Blind index failed for '" + indexName + "'", e);
+            throw new CriptaException("Blind index failed", e);
         } finally {
             Arrays.fill(input, (byte) 0);
             Arrays.fill(normalized, (byte) 0);
@@ -147,7 +147,7 @@ public final class BlindIndexer {
         try {
             return java.util.HexFormat.of().formatHex(Arrays.copyOf(mac.computeMac(input), bytes));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Search index failed for '" + indexName + "'", e);
+            throw new CriptaException("Search index failed", e);
         } finally {
             Arrays.fill(input, (byte) 0);
             Arrays.fill(normalized, (byte) 0);

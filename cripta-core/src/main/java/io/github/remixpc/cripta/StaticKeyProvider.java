@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /** A {@link KeyProvider} backed by keysets loaded once at startup. */
 public final class StaticKeyProvider implements KeyProvider {
-    private final Map<Purpose, KeysetHandle> keysets;
+    private final transient Map<Purpose, KeysetHandle> keysets;
 
     private StaticKeyProvider(Map<Purpose, KeysetHandle> keysets) {
         this.keysets = new EnumMap<>(keysets);
@@ -29,7 +29,7 @@ public final class StaticKeyProvider implements KeyProvider {
     }
 
     public static final class Builder {
-        private final Map<Purpose, KeysetHandle> keysets = new EnumMap<>(Purpose.class);
+        private final transient Map<Purpose, KeysetHandle> keysets = new EnumMap<>(Purpose.class);
 
         public Builder keyset(Purpose purpose, KeysetHandle handle) {
             keysets.put(Objects.requireNonNull(purpose), Objects.requireNonNull(handle));

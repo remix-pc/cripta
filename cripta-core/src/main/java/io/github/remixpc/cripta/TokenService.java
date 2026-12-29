@@ -25,7 +25,7 @@ public final class TokenService {
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final Mac mac;
+    private final transient Mac mac;
     private final Clock clock;
 
     /** Works without a MAC keyset too; then only API keys and random tokens are available. */
@@ -39,10 +39,21 @@ public final class TokenService {
     }
 
     /** An API key and the hash to store. */
-    public record ApiKey(String token, String hash) {
+    public static final class ApiKey {
+        private final transient String token;
+        private final transient String hash;
+
+        public ApiKey(String token, String hash) {
+            this.token = token;
+            this.hash = hash;
+        }
+
+        public String token() { return token; }
+        public String hash() { return hash; }
+
         @Override
         public String toString() {
-            return "ApiKey[hash=" + hash + "]";
+            return "ApiKey[REDACTED]";
         }
     }
 
@@ -67,7 +78,7 @@ public final class TokenService {
 
     /**
      * SHA-256 of a high-entropy token, Base64url. Plain SHA-256 is right here: tokens are random, so there is
-     * nothing to brute-force. Never use it for passwords (use {@link PasswordHasher}).
+     * nothing to brute-force. Never use it for passwords (use {@code PasswordHasher}).
      */
     public String hash(String token) {
         require(token, "token");

@@ -1,6 +1,23 @@
 # Changelog
 
-From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [migrating to 1.0](docs/migration.md).
+From 1.0.0, cripta follows [semantic versioning](https://semver.org). See [API stability](docs/stability.md) and [upgrading to 2.0.0](docs/migration.md).
+
+## 2.0.0
+
+### Breaking changes
+
+- Spring Boot now requires a role and a matching bean by default. Trusted field applications must explicitly set `cripta.security.strict-mode=false`.
+- Direct core consumers must add `cripta-passwords` and `cripta-migration` where needed. Tenant rotation takes a JSON request body. Review [configuration and API changes](docs/migration.md) before upgrading.
+
+### Security and integrations
+
+- [Privacy audit](docs/auditoria-de-privacidade.md) covers annotation-blind serialization, key generation, configuration secrets, diagnostics, JDBC retention and transport checks. See [migration notes](docs/migration.md) for API and error-reporting changes.
+
+- Added experimental single-recipient [E2EE](docs/e2ee.md), binary envelopes, public-key relays, authenticated delivery, JDBC replay claims and device revocation. The Spring starter now requires a strict role by default. See [breaking changes](docs/migration.md).
+- Added cripta-testing for synthetic plaintext checks. Jackson 2 and 3 now discard conversion exceptions that could contain decrypted input. Both @JsonEncrypted and @ProtectedJson now reject missing modules under default Jackson annotation processing.
+- Extracted cripta-passwords and cripta-migration. Added Docker-backed Kafka and RabbitMQ tests.
+- The sample now protects both id and nome in messages. Migrate existing plaintext identifiers and names before reading older records. The sample also redacts object summaries.
+- CLI keygen no longer prints a new master key by default. Supply a KMS or an existing master key. New POSIX files require --master-key-file. Explicit console display requires --show-master-key outside CI.
 
 ## 1.3.0 — 2026-12-15
 

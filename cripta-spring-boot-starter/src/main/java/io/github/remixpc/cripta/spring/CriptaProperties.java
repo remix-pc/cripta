@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * <pre>
  * cripta:
+ *   security:
+ *     strict-mode: false                   # trusted field encryption only
  *   master-key: ${CRIPTA_MASTER_KEY}          # Base64, 32 bytes; encrypts the keysets
  *   keysets:
  *     aead: ${CRIPTA_AEAD_KEYSET}             # required: @Encrypted
@@ -24,13 +26,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("cripta")
 public class CriptaProperties {
     /** Base64-encoded 32-byte key that encrypts the keysets. Falls back to CRIPTA_MASTER_KEY. */
-    private String masterKey;
+    private transient String masterKey;
 
     /**
      * Master key in a KMS, e.g. aws-kms://..., gcp-kms://... or vault-transit://key. Wins over master-key. Needs the
      * matching cripta-kms-* module. Falls back to CRIPTA_KMS_URI.
      */
-    private String kmsUri;
+    private transient String kmsUri;
 
     /** Accept keysets stored in cleartext. Development only. */
     private boolean allowCleartextKeyset;
@@ -80,7 +82,7 @@ public class CriptaProperties {
         public void setStatusCacheTtl(java.time.Duration statusCacheTtl) { this.statusCacheTtl = statusCacheTtl; }
     }
 
-    public String getKmsUri() {
+    String kmsUri() {
         return kmsUri;
     }
 
@@ -184,7 +186,7 @@ public class CriptaProperties {
         public void setCacheTtl(java.time.Duration cacheTtl) { this.cacheTtl = cacheTtl; }
     }
 
-    public String getMasterKey() {
+    String masterKey() {
         return masterKey;
     }
 
@@ -210,14 +212,14 @@ public class CriptaProperties {
 
     /** Each keyset is given inline (JSON) or as a file path. */
     public static class KeysetSource {
-        private String aead;
-        private String aeadFile;
-        private String daead;
-        private String daeadFile;
-        private String mac;
-        private String macFile;
-        private String streaming;
-        private String streamingFile;
+        private transient String aead;
+        private transient String aeadFile;
+        private transient String daead;
+        private transient String daeadFile;
+        private transient String mac;
+        private transient String macFile;
+        private transient String streaming;
+        private transient String streamingFile;
 
         String json(Purpose purpose) {
             return switch (purpose) {
@@ -237,33 +239,25 @@ public class CriptaProperties {
             };
         }
 
-        public String getAead() { return aead; }
         public void setAead(String aead) { this.aead = aead; }
-        public String getAeadFile() { return aeadFile; }
         public void setAeadFile(String aeadFile) { this.aeadFile = aeadFile; }
-        public String getDaead() { return daead; }
         public void setDaead(String daead) { this.daead = daead; }
-        public String getDaeadFile() { return daeadFile; }
         public void setDaeadFile(String daeadFile) { this.daeadFile = daeadFile; }
-        public String getMac() { return mac; }
         public void setMac(String mac) { this.mac = mac; }
-        public String getMacFile() { return macFile; }
         public void setMacFile(String macFile) { this.macFile = macFile; }
-        public String getStreaming() { return streaming; }
         public void setStreaming(String streaming) { this.streaming = streaming; }
-        public String getStreamingFile() { return streamingFile; }
         public void setStreamingFile(String streamingFile) { this.streamingFile = streamingFile; }
     }
 
     /** Argon2id settings. Defaults are the OWASP minimum. */
     public static class PasswordSettings {
         /** Optional secret mixed into every password hash, kept outside the database. */
-        private String pepper;
+        private transient String pepper;
         private int memoryKib = 19_456;
         private int iterations = 2;
         private int parallelism = 1;
 
-        public String getPepper() { return pepper; }
+        String pepper() { return pepper; }
         public void setPepper(String pepper) { this.pepper = pepper; }
         public int getMemoryKib() { return memoryKib; }
         public void setMemoryKib(int memoryKib) { this.memoryKib = memoryKib; }
@@ -280,7 +274,7 @@ public class CriptaProperties {
 
     @Override
     public String toString() {
-        return "CriptaProperties[masterKey=" + (masterKey == null ? "unset" : "***") + ", kmsUri=" + kmsUri
+        return "CriptaProperties[masterKey=" + (masterKey == null ? "unset" : "***") + ", kmsUri=" + (kmsUri == null ? "unset" : "***")
                 + ", allowCleartextKeyset=" + allowCleartextKeyset + "]";
     }
 }

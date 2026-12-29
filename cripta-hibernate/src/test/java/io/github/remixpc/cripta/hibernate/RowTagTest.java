@@ -76,7 +76,7 @@ class RowTagTest {
         sql("update Prontuario set diagnostico = (select diagnostico from Prontuario where id = " + b + ") where id = " + a);
 
         assertThatThrownBy(() -> load(a)).isInstanceOf(RowTamperedException.class)
-                .hasMessageContaining("Prontuario id=" + a).hasMessageNotContaining("CID");
+                .hasMessageContaining("Prontuario").hasMessageNotContaining("id=").hasMessageNotContaining("CID");
         assertThat(load(b).diagnostico).isEqualTo("CID J45");
     }
 

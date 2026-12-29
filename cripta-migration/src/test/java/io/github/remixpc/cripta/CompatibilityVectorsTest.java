@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * indexes: if this test fails, stored data would become unreadable or unsearchable after an upgrade. Never edit the
  * vectors file to make the test pass; add a new format instead.
  *
- * <p>Regenerate only when adding vectors: {@code ./mvnw -pl cripta-core test -Dtest=CompatibilityVectorsTest
+ * <p>Regenerate only when adding vectors: {@code ./mvnw -pl cripta-migration test -Dtest=CompatibilityVectorsTest
  * -Dcripta.writeVectors=src/test/resources/compat/v0.9.properties}.
  */
 class CompatibilityVectorsTest {

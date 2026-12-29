@@ -1,12 +1,14 @@
 # Auditoria de segurança — cripta 1.2.0 (dezembro de 2026)
 
+> Registro histórico da versão 1.2.0. Para configurar a 2.0.0, consulte a [auditoria atual](auditoria-de-privacidade.md) e a [migração](migration.md). A opção antiga de HTTP remoto para Vault foi desativada.
+
 Revisão manual do código de `main` (commit `c89dc3e`), execução da suíte de testes e varredura de dependências.
 Cada achado tem um teste. Para os achados em aberto, o teste **afirma o comportamento atual** e deve ser invertido
 quando o achado for corrigido; para os corrigidos, o teste afirma a correção.
 
 Testes de auditoria:
 
-- `cripta-core/src/test/java/io/github/remixpc/cripta/SecurityAuditTest.java`: A1–A9 e R1–R4 (19 testes; todos os achados de core afirmam a correção, e A6 também mostra o limite do TTL sem `evict`)
+- `cripta-migration/src/test/java/io/github/remixpc/cripta/SecurityAuditTest.java`: A1–A9 e R1–R4 (19 testes; todos os achados de core afirmam a correção, e A6 também mostra o limite do TTL sem `evict`)
 - `cripta-hibernate/src/test/java/io/github/remixpc/cripta/hibernate/SecurityAuditHibernateTest.java`: A10 (2 testes; afirmam a mitigação)
 - `cripta-kms-vault/src/test/java/io/github/remixpc/cripta/kms/VaultSecurityAuditTest.java`: A11 (6 testes, sem Docker; afirmam a correção)
 - `cripta-jackson/src/test/java/io/github/remixpc/cripta/jackson/JacksonSecurityAuditTest.java`: A12 (4 testes; afirmam a correção, mais um em `CriptaJackson2ModuleTest`)

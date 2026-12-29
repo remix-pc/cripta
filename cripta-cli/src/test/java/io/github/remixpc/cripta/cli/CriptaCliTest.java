@@ -54,8 +54,11 @@ class CriptaCliTest {
 
     @Test
     void keygenRotateAndReencryptEndToEnd() throws Exception {
+        CriptaCli.env = Map.of("CRIPTA_MASTER_KEY", MasterKey.generateBase64());
         assertThat(run("keygen")).isZero();
+        assertThat(printed()).doesNotContainKey("CRIPTA_MASTER_KEY");
         Map<String, String> env = new HashMap<>(printed());
+        env.putAll(CriptaCli.env);
         assertThat(env).containsKeys("CRIPTA_MASTER_KEY", "CRIPTA_AEAD_KEYSET", "CRIPTA_DAEAD_KEYSET",
                 "CRIPTA_MAC_KEYSET", "CRIPTA_STREAMING_KEYSET");
         assertThat(env.get("CRIPTA_AEAD_KEYSET")).contains("encryptedKeyset");
@@ -101,6 +104,22 @@ class CriptaCliTest {
             rs.next();
             assertThat(v2.decrypt(rs.getString(1), "Cliente.cpf")).isEqualTo("222.333");
         }
+    }
+
+    @Test
+    void keygenFailsClosedInAutomation() {
+        CriptaCli.env = Map.of("CI", "true");
+        assertThat(run("keygen")).isEqualTo(1);
+        assertThat(run("keygen", "--show-master-key")).isEqualTo(1);
+        assertThat(out.toString()).isEmpty();
+    }
+
+    @Test
+    void parserAndFileErrorsHideArguments() {
+        CriptaCli.env = Map.of();
+        assertThat(run("keygen", "CANARY_SECRET")).isNotZero();
+        assertThat(run("rotate", "AEAD", "--in", "missing/CANARY_SECRET")).isNotZero();
+        assertThat(err.toString()).doesNotContain("CANARY_SECRET");
     }
 
     @Test

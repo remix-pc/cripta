@@ -3,11 +3,9 @@ package io.github.remixpc.cripta.hibernate;
 import io.github.remixpc.cripta.CriptaException;
 import io.github.remixpc.cripta.CriptaTenant;
 import io.github.remixpc.cripta.TenantCipher;
-import org.hibernate.dialect.Dialect;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.models.spi.MemberDetails;
 import org.hibernate.type.descriptor.WrapperOptions;
-import org.hibernate.type.descriptor.jdbc.JdbcType;
 import org.hibernate.usertype.AnnotationBasedUserType;
 import org.hibernate.usertype.UserTypeCreationContext;
 
@@ -305,7 +303,7 @@ public class EncryptedType implements AnnotationBasedUserType<Encrypted, Object>
     }
 
     @Override
-    public long getDefaultSqlLength(Dialect dialect, JdbcType jdbcType) {
+    public long getDefaultSqlLength() {
         return jsonType != null ? 4000 : 1024;
     }
 }

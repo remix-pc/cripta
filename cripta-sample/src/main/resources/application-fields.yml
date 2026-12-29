@@ -1,0 +1,4 @@
+# This sample demonstrates legacy field encryption and search.
+cripta:
+  security:
+    strict-mode: false

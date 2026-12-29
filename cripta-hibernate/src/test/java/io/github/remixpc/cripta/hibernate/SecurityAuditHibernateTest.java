@@ -63,7 +63,7 @@ class SecurityAuditHibernateTest {
         Pedido p = new Pedido();
         p.obs = "da " + tenant;
         p.codigo = "PED-" + tenant + System.nanoTime();
-        try (var s = sf.withOptions().tenantIdentifier(tenant).openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) tenant).openSession()) {
             s.inTransaction(tx -> s.persist(p));
         }
         return p.id;
@@ -71,14 +71,14 @@ class SecurityAuditHibernateTest {
 
     /** What someone with write access to the database does: put an app-key value (e.g. a legacy row) into a row. */
     private void plant(Long id, String value) {
-        try (var s = sf.withOptions().tenantIdentifier("any").openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) "any").openSession()) {
             s.inTransaction(tx -> s.createNativeMutationQuery("update Pedido set obs = :v where id = :id")
                     .setParameter("v", value).setParameter("id", id).executeUpdate());
         }
     }
 
     private String loadObs(String tenant, Long id) {
-        try (var s = sf.withOptions().tenantIdentifier(tenant).openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) tenant).openSession()) {
             return s.find(Pedido.class, id).obs;
         }
     }

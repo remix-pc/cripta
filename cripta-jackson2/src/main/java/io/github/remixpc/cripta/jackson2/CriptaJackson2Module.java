@@ -99,17 +99,21 @@ public final class CriptaJackson2Module extends SimpleModule {
             if (context == null) {
                 throw new CriptaException("@JsonEncrypted needs a property");
             }
-            String plain;
-            if (value instanceof String s) {
-                plain = s;
-            } else {
-                StringWriter json = new StringWriter();
-                try (JsonGenerator inner = gen.getCodec().getFactory().createGenerator(json)) {
-                    provider.defaultSerializeValue(value, inner);
+            try {
+                String plain;
+                if (value instanceof String s) {
+                    plain = s;
+                } else {
+                    StringWriter json = new StringWriter();
+                    try (JsonGenerator inner = gen.getCodec().getFactory().createGenerator(json)) {
+                        provider.defaultSerializeValue(value, inner);
+                    }
+                    plain = json.toString();
                 }
-                plain = json.toString();
+                gen.writeString(cipher.encrypt(plain, context));
+            } catch (Exception ignored) {
+                throw new CriptaException("CRIPTA-1003: Cannot encode protected property");
             }
-            gen.writeString(cipher.encrypt(plain, context));
         }
     }
 
@@ -146,22 +150,27 @@ public final class CriptaJackson2Module extends SimpleModule {
         @Override
         public Object deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
             if (p.currentToken() != JsonToken.VALUE_STRING || !FieldCipher.isEncrypted(p.getText())) {
-                throw InvalidFormatException.from(p, "@JsonEncrypted property '" + context
-                        + "' must be a cripta-encrypted string", null, type.getRawClass());
+                throw InvalidFormatException.from(null, "@JsonEncrypted property must be a cripta-encrypted string", null, type.getRawClass());
             }
             String plain;
             try {
                 plain = decrypt(p.getText());
             } catch (CriptaException e) {
-                throw InvalidFormatException.from(p, e.getMessage(), null, type.getRawClass());
+                throw InvalidFormatException.from(null, "Invalid protected property", null, type.getRawClass());
             }
             if (type.hasRawClass(String.class)) {
                 return plain;
             }
-            try (JsonParser inner = p.getCodec().getFactory().createParser(plain)) {
-                inner.setCodec(p.getCodec());
-                inner.nextToken();
-                return ctxt.readValue(inner, type);
+            try {
+                try (JsonParser inner = p.getCodec().getFactory().createParser(plain)) {
+                    inner.setCodec(p.getCodec());
+                    inner.nextToken();
+                    return ctxt.readValue(inner, type);
+                }
+            } catch (Exception ignored) {
+                // Conversion exceptions can retain decrypted input in nested causes.
+                throw InvalidFormatException.from(null, "CRIPTA-1004: Cannot decode protected property",
+                        null, type.getRawClass());
             }
         }
     }

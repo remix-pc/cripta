@@ -69,4 +69,30 @@ class CriptaJackson2ModuleTest {
         assertThatThrownBy(() -> jackson2.readValue("{\"id\":1,\"cpf\":\"123\"}", Pedido.class))
                 .isInstanceOf(InvalidFormatException.class).hasMessageContaining("must be a cripta-encrypted string");
     }
+
+    record Guarded(@JsonEncrypted(context = "guarded-v1") String value) {}
+    record Alias(@ProtectedJson String value) {}
+
+    @Test
+    void missingModuleFailsClosed() throws Exception {
+        var bare = new ObjectMapper();
+        assertThatThrownBy(() -> bare.writeValueAsString(new Alias("SECRET_CANARY"))).hasMessageNotContaining("SECRET_CANARY");
+        var dto = new Guarded("SECRET_CANARY");
+        assertThatThrownBy(() -> bare.writeValueAsString(dto)).hasMessageNotContaining("SECRET_CANARY");
+        assertThatThrownBy(() -> bare.readValue("{\"value\":\"SECRET_CANARY\"}", Guarded.class))
+                .hasMessageNotContaining("SECRET_CANARY");
+        var body = jackson2.writeValueAsString(dto);
+        assertThat(body).doesNotContain("SECRET_CANARY");
+        assertThat(jackson2.readValue(body, Guarded.class)).isEqualTo(dto);
+    }
+
+    record OldEvent(@JsonEncrypted(context = "date") StringBuilder date) {}
+    record NewEvent(@JsonEncrypted(context = "date") LocalDate date) {}
+
+    @Test
+    void incompatibleSchemaDoesNotExposeDecryptedInput() throws Exception {
+        String body = jackson2.writeValueAsString(new OldEvent(new StringBuilder("SECRET_CANARY")));
+        assertThatThrownBy(() -> jackson2.readValue(body, NewEvent.class))
+                .hasMessageContaining("CRIPTA-1004").hasMessageNotContaining("SECRET_CANARY").hasNoCause();
+    }
 }

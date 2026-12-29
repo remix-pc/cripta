@@ -1,5 +1,7 @@
 # Spring Data JDBC, R2DBC and JdbcTemplate
 
+For trusted Spring applications using the 2.0.0 starter, set `cripta.security.strict-mode=false`. Keep [relays](../e2ee.md) separate.
+
 **Spring Data JDBC**: add `cripta-spring-data-jdbc` next to the starter.
 
 ```java
@@ -10,7 +12,7 @@ class Paciente {
 }
 ```
 
-- **On save:** a copy of the entity is encrypted and written. Your object never holds ciphertext, and it still receives the generated id.
+- **On save:** a copy of the entity is encrypted and written. Use the entity returned by `save` for the generated id. Keep plaintext instances out of logs and message queues.
 - **On load:** values are decrypted, and records are supported.
 - **Same format as JPA:** both can read the same columns.
 - **Nested objects:** fields in embedded objects, child entities, and lists, sets and maps of them are handled too. Their context is `SimpleClassName.field` of the class that declares them.

@@ -13,9 +13,10 @@ import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
+
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,7 +40,29 @@ public final class RelationalEncryption {
 
     private static final SpringObjenesis OBJENESIS = new SpringObjenesis();
     /** Encrypted copy to the object passed to save. Not thread-local: reactive saves can switch threads. */
-    private static final Map<Object, Object> ORIGINALS = Collections.synchronizedMap(new IdentityHashMap<>());
+    private final transient ReferenceQueue<Object> stale = new ReferenceQueue<>();
+    private final transient Map<IdentityRef, WeakReference<Object>> originals = new ConcurrentHashMap<>();
+
+    // Failed and cancelled saves never call afterSave. Keep neither the plaintext nor the copy alive.
+    private static final class IdentityRef extends WeakReference<Object> {
+        private final int hash;
+
+        IdentityRef(Object value, ReferenceQueue<Object> queue) {
+            super(value, queue);
+            hash = System.identityHashCode(value);
+        }
+
+        @Override public int hashCode() { return hash; }
+
+        @Override public boolean equals(Object other) {
+            Object current = get();
+            return this == other || current != null && other instanceof IdentityRef ref && ref.refersTo(current);
+        }
+    }
+
+    private void expunge() {
+        for (var ref = stale.poll(); ref != null; ref = stale.poll()) originals.remove(ref);
+    }
 
     private final FieldCipher fields;
     private final TenantCipher tenants;
@@ -58,18 +81,18 @@ public final class RelationalEncryption {
             return aggregate;
         }
         Object copy = convert(aggregate, true);
-        synchronized (ORIGINALS) {
-            if (ORIGINALS.size() > 10_000) {
-                ORIGINALS.clear(); // saves that failed never reached afterSave
-            }
-            ORIGINALS.put(copy, aggregate);
+        expunge();
+        if (!aggregate.getClass().isRecord()) {
+            originals.put(new IdentityRef(copy, stale), new WeakReference<>(aggregate));
         }
         return copy;
     }
 
     /** The object passed to save, updated from the saved copy; or a decrypted copy when it can't be updated. */
     public Object afterSave(Object aggregate) {
-        Object original = ORIGINALS.remove(aggregate);
+        expunge();
+        var ref = originals.remove(new IdentityRef(aggregate, null));
+        Object original = ref == null ? null : ref.get();
         Object plain = afterConvert(aggregate);
         if (original == null || original.getClass().isRecord() || original.getClass() != plain.getClass()) {
             return plain;

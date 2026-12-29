@@ -47,14 +47,15 @@ import javax.sql.DataSource;
  */
 @AutoConfiguration(beforeName = "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
         afterName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
+@ConditionalOnBooleanProperty(name = "cripta.security.strict-mode", havingValue = false)
 @EnableConfigurationProperties(CriptaProperties.class)
 public class CriptaAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
     public KeyProvider criptaKeyProvider(CriptaProperties properties, Environment env) {
-        String kms = firstNonBlank(properties.getKmsUri(), env.getProperty("CRIPTA_KMS_URI"));
-        String master = firstNonBlank(properties.getMasterKey(), env.getProperty("CRIPTA_MASTER_KEY"));
+        String kms = firstNonBlank(properties.kmsUri(), env.getProperty("CRIPTA_KMS_URI"));
+        String master = firstNonBlank(properties.masterKey(), env.getProperty("CRIPTA_MASTER_KEY"));
         Aead masterKey = kms != null ? MasterKey.fromKms(kms) : master == null ? null : MasterKey.fromBase64(master);
         StaticKeyProvider.Builder builder = StaticKeyProvider.builder();
         boolean allowNonstandard = properties.isAllowNonstandardKeysets()
@@ -125,7 +126,7 @@ public class CriptaAutoConfiguration {
     @ConditionalOnMissingBean
     public PasswordHasher criptaPasswordHasher(CriptaProperties properties, Environment env) {
         CriptaProperties.PasswordSettings p = properties.getPassword();
-        String pepper = firstNonBlank(p.getPepper(), env.getProperty("CRIPTA_PASSWORD_PEPPER"));
+        String pepper = firstNonBlank(p.pepper(), env.getProperty("CRIPTA_PASSWORD_PEPPER"));
         return new PasswordHasher(new PasswordHasher.Params(p.getMemoryKib(), p.getIterations(), p.getParallelism(),
                 32), pepper);
     }
@@ -298,8 +299,7 @@ public class CriptaAutoConfiguration {
             return () -> {
                 org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(properties.getAudit().getLogger());
                 io.github.remixpc.cripta.CriptaAudit.setSink(sink.getIfAvailable(() -> e -> log.info(
-                        "action={} entity={} id={} fields={} tenant={} principal={}", e.action(), e.entity(), e.id(),
-                        e.fields(), e.tenant(), e.principal())));
+                        "action={} entity={} fields={}", e.action(), e.entity(), e.fields())));
                 if (org.springframework.util.ClassUtils.isPresent(
                         "org.springframework.security.core.context.SecurityContextHolder", null)) {
                     io.github.remixpc.cripta.CriptaAudit.setPrincipal(SecurityPrincipal::current);
@@ -353,7 +353,7 @@ public class CriptaAutoConfiguration {
         try {
             return Files.readString(Path.of(path));
         } catch (IOException e) {
-            throw new CriptaException("cripta: could not read keyset file " + path, e);
+            throw new CriptaException("cripta: could not read keyset file");
         }
     }
 

@@ -43,6 +43,8 @@ class CriptaRotationOwnerKeysTest {
 
         assertThat(rotation.rewrapOwnerKeys(progress)).isFalse();
         assertThat(progress.get("tenant keys").state()).isEqualTo("failed");
+        assertThat(progress.get("tenant keys").toString()).contains("Rotation operation failed")
+                .doesNotContain("acme", "corrupted");
         assertThat(progress.get("subject keys").state()).isEqualTo("done");
     }
 }

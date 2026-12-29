@@ -73,7 +73,7 @@ class SpringDataR2dbcE2eTest {
 
         StepVerifier.create(notas.findById(nota.id()))
                 .expectErrorSatisfies(e -> assertThat(e).isInstanceOf(CriptaException.class)
-                        .hasMessageContaining("Nota.texto").hasMessageNotContaining("333"))
+                        .hasMessageContaining("Decryption failed").hasMessageNotContaining("Nota.texto").hasMessageNotContaining("333"))
                 .verify();
     }
 }

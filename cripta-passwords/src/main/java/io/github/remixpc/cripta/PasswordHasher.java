@@ -32,7 +32,7 @@ public final class PasswordHasher {
     }
 
     private final Params params;
-    private final String pepper;
+    private final transient String pepper;
     private final Argon2Function function;
 
     public PasswordHasher() {

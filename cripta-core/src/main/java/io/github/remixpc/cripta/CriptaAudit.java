@@ -15,8 +15,38 @@ import java.util.function.Supplier;
 @io.github.remixpc.cripta.Experimental
 public final class CriptaAudit {
     /** One access. {@code fields} are the encrypted fields involved; {@code principal} and {@code tenant} may be null. */
-    public record AccessEvent(Instant at, Action action, String entity, String id, List<String> fields, String tenant,
-                              String principal) {
+    public static final class AccessEvent {
+        private final transient Instant at;
+        private final Action action;
+        private final String entity;
+        private final List<String> fields;
+        private final transient String id;
+        private final transient String tenant;
+        private final transient String principal;
+
+        public AccessEvent(Instant at, Action action, String entity, String id, List<String> fields, String tenant,
+                           String principal) {
+            this.at = at;
+            this.action = action;
+            this.entity = entity;
+            this.fields = List.copyOf(fields);
+            this.id = id;
+            this.tenant = tenant;
+            this.principal = principal;
+        }
+
+        public Instant at() { return at; }
+        public Action action() { return action; }
+        public String entity() { return entity; }
+        public List<String> fields() { return fields; }
+        public String id() { return id; }
+        public String tenant() { return tenant; }
+        public String principal() { return principal; }
+
+        @Override
+        public String toString() {
+            return "AccessEvent[action=" + action + ", identifiers=REDACTED]";
+        }
     }
 
     public enum Action { READ, INSERT, UPDATE, DELETE }

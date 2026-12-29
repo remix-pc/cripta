@@ -20,7 +20,7 @@ public final class DeterministicCipher {
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
 
-    private final DeterministicAead daead;
+    private final transient DeterministicAead daead;
     private final int primaryKeyId;
 
     public DeterministicCipher(KeyProvider keys) {
@@ -41,7 +41,7 @@ public final class DeterministicCipher {
                     Primitives.associatedData("det", context));
             return TEXT_PREFIX + B64.encodeToString(ct);
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Deterministic encryption failed for context '" + context + "'", e);
+            throw new CriptaException("Deterministic encryption failed", e);
         }
     }
 
@@ -54,15 +54,14 @@ public final class DeterministicCipher {
             return null;
         }
         if (!stored.startsWith(TEXT_PREFIX)) {
-            throw new CriptaException("Value for context '" + context + "' is not in cripta deterministic format");
+            throw new CriptaException("Value is not in cripta deterministic format");
         }
         try {
             byte[] pt = daead.decryptDeterministically(B64D.decode(stored.substring(TEXT_PREFIX.length())),
                     Primitives.associatedData("det", context));
             return new String(pt, StandardCharsets.UTF_8);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw new CriptaException("Decryption failed for context '" + context
-                    + "' (wrong key, wrong context or tampered value)");
+            throw new CriptaException("Decryption failed (wrong key, wrong context or tampered value)");
         }
     }
 

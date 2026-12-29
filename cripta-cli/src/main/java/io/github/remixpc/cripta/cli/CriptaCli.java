@@ -4,7 +4,7 @@ import com.google.crypto.tink.Aead;
 import com.google.crypto.tink.KeysetHandle;
 import io.github.remixpc.cripta.BlindIndexer;
 import io.github.remixpc.cripta.ColumnMigrator;
-import io.github.remixpc.cripta.CriptaException;
+
 import io.github.remixpc.cripta.DeterministicCipher;
 import io.github.remixpc.cripta.EnvKeyProvider;
 import io.github.remixpc.cripta.FieldCipher;
@@ -59,12 +59,20 @@ public final class CriptaCli {
         System.exit(run(new PrintWriter(System.out, true), new PrintWriter(System.err, true), args));
     }
 
+    private static final class UsageError extends RuntimeException {
+        UsageError(String safeMessage) { super(safeMessage); }
+    }
+
     static int run(PrintWriter out, PrintWriter err, String... args) {
         CommandLine cmd = new CommandLine(new CriptaCli());
         cmd.setOut(out);
         cmd.setErr(err);
+        cmd.setParameterExceptionHandler((failure, argv) -> {
+            err.println("cripta: invalid arguments");
+            return 2;
+        });
         cmd.setExecutionExceptionHandler((e, c, parsed) -> {
-            c.getErr().println("cripta: " + e.getMessage());
+            c.getErr().println("cripta: " + (e instanceof UsageError ? e.getMessage() : "operation failed"));
             return 1;
         });
         return cmd.execute(args);
@@ -73,24 +81,46 @@ public final class CriptaCli {
     static Aead masterKey() {
         Aead master = EnvKeyProvider.masterKey(env);
         if (master == null) {
-            throw new CriptaException("Set CRIPTA_MASTER_KEY or CRIPTA_KMS_URI");
+            throw new UsageError("Set CRIPTA_MASTER_KEY or CRIPTA_KMS_URI");
         }
         return master;
     }
 
-    @Command(name = "keygen", description = "Generate new encrypted keysets (prints a master key if none is set).")
+    @Command(name = "keygen", description = "Generate new encrypted keysets.")
     static final class Keygen implements Callable<Integer> {
         @CommandLine.Spec CommandLine.Model.CommandSpec spec;
         @Parameters(arity = "0..*", description = "Purposes: ${COMPLETION-CANDIDATES} (default: all)")
         List<Purpose> purposes;
 
+        @Option(names = "--show-master-key", description = "Generate and display a master key on an interactive console only")
+        boolean showMasterKey;
+
+        @Option(names = "--master-key-file", description = "Create a new owner-only POSIX master key file")
+        Path masterFile;
+
         @Override
-        public Integer call() {
+        public Integer call() throws Exception {
             PrintWriter out = spec.commandLine().getOut();
             Aead master = EnvKeyProvider.masterKey(env);
+            if ((masterFile != null && showMasterKey) || (master != null && (masterFile != null || showMasterKey))) {
+                throw new UsageError("Choose one master key source");
+            }
             if (master == null) {
+                if (masterFile == null && (!showMasterKey || System.console() == null || env.containsKey("CI"))) {
+                    throw new UsageError("Configure a KMS, CRIPTA_MASTER_KEY or --master-key-file");
+                }
                 String generated = MasterKey.generateBase64();
-                out.println("CRIPTA_MASTER_KEY=" + generated);
+                if (masterFile != null) {
+                    var perms = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------");
+                    try (var channel = Files.newByteChannel(masterFile, java.util.Set.of(
+                            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE),
+                            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(perms))) {
+                        var bytes = java.nio.charset.StandardCharsets.US_ASCII.encode(generated);
+                        while (bytes.hasRemaining()) channel.write(bytes);
+                    }
+                } else {
+                    System.console().printf("CRIPTA_MASTER_KEY=%s%n", generated);
+                }
                 master = MasterKey.fromBase64(generated);
             }
             for (Purpose p : purposes == null || purposes.isEmpty() ? List.of(Purpose.values()) : purposes) {
@@ -112,7 +142,7 @@ public final class CriptaCli {
         public Integer call() throws Exception {
             String json = in != null ? Files.readString(in) : env.get(purpose.envName());
             if (json == null || json.isBlank()) {
-                throw new CriptaException("No keyset: pass --in or set " + purpose.envName());
+                throw new UsageError("No keyset: pass --in or set " + purpose.envName());
             }
             Aead master = masterKey();
             // Nonstandard keys are accepted here: rotating to a standard key is how to move away from them.

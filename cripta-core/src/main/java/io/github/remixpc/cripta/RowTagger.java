@@ -22,7 +22,7 @@ public final class RowTagger {
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
 
-    private final Mac mac;
+    private final transient Mac mac;
 
     public RowTagger(KeyProvider keys) {
         this.mac = Primitives.get(keys, Purpose.MAC, Mac.class);
