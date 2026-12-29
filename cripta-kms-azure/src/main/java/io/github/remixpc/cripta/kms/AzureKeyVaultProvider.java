@@ -62,7 +62,7 @@ public final class AzureKeyVaultProvider implements KmsProvider {
             try {
                 wrapped = client.wrapKey(KeyWrapAlgorithm.RSA_OAEP_256, dek).getEncryptedKey();
             } catch (RuntimeException e) {
-                throw new GeneralSecurityException("Azure Key Vault wrapKey failed", e);
+                throw new GeneralSecurityException("Azure Key Vault wrapKey failed");
             }
             byte[] ct = gcm(Cipher.ENCRYPT_MODE, dek, iv, associatedData, plaintext);
             Arrays.fill(dek, (byte) 0);
@@ -87,7 +87,7 @@ public final class AzureKeyVaultProvider implements KmsProvider {
                 try {
                     dek = client.unwrapKey(KeyWrapAlgorithm.RSA_OAEP_256, wrapped).getKey();
                 } catch (RuntimeException e) {
-                    throw new GeneralSecurityException("Azure Key Vault unwrapKey failed", e);
+                    throw new GeneralSecurityException("Azure Key Vault unwrapKey failed");
                 }
                 try {
                     return gcm(Cipher.DECRYPT_MODE, dek, iv, associatedData, ct);

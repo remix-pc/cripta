@@ -92,4 +92,30 @@ class CriptaJacksonModuleTest {
         assertThat(json).doesNotContain("111");
         assertThat(mapper.readValue(json, Legado.class).getCpf()).isEqualTo("111");
     }
+
+    record Guarded(@JsonEncrypted(context = "guarded-v1") String value) {}
+    record Alias(@ProtectedJson String value) {}
+
+    @Test
+    void missingModuleFailsClosed() throws Exception {
+        var bare = JsonMapper.builder().build();
+        assertThatThrownBy(() -> bare.writeValueAsString(new Alias("SECRET_CANARY"))).hasMessageNotContaining("SECRET_CANARY");
+        var dto = new Guarded("SECRET_CANARY");
+        assertThatThrownBy(() -> bare.writeValueAsString(dto)).hasMessageNotContaining("SECRET_CANARY");
+        assertThatThrownBy(() -> bare.readValue("{\"value\":\"SECRET_CANARY\"}", Guarded.class))
+                .hasMessageNotContaining("SECRET_CANARY");
+        var body = mapper.writeValueAsString(dto);
+        assertThat(body).doesNotContain("SECRET_CANARY");
+        assertThat(mapper.readValue(body, Guarded.class)).isEqualTo(dto);
+    }
+
+    record OldEvent(@JsonEncrypted(context = "date") StringBuilder date) {}
+    record NewEvent(@JsonEncrypted(context = "date") LocalDate date) {}
+
+    @Test
+    void incompatibleSchemaDoesNotExposeDecryptedInput() throws Exception {
+        String body = mapper.writeValueAsString(new OldEvent(new StringBuilder("SECRET_CANARY")));
+        assertThatThrownBy(() -> mapper.readValue(body, NewEvent.class))
+                .hasMessageContaining("CRIPTA-1004").hasMessageNotContaining("SECRET_CANARY").hasNoCause();
+    }
 }

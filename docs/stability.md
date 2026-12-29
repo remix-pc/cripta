@@ -1,4 +1,4 @@
-# API stability
+# API stability in 2.0.0
 
 cripta follows [semantic versioning](https://semver.org) from 1.0.0: breaking changes to the stable API or to stored formats only in a major release.
 
@@ -9,6 +9,7 @@ cripta follows [semantic versioning](https://semver.org) from 1.0.0: breaking ch
 
 **`@Experimental`, may change in a minor release:** these features are new and still settling, and each change is listed in the release notes.
 
+- The experimental `cripta-e2ee` and `cripta-envelope` APIs and wire format
 - `@SearchIndex`, `SearchKind` and `SearchIndexes`
 - `CriptaAudit`
 - `ColumnMigrator.reindexSearch`

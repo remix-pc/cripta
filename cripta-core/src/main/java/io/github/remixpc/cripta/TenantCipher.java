@@ -13,7 +13,7 @@ import java.util.Base64;
  * missing {@code where tenant_id = ?} returns errors instead of another customer's data, and a leaked tenant key
  * exposes only that tenant. {@link #forget(String)} erases a whole tenant at once (crypto-shredding).
  *
- * <p>Tenant keys are stored by a {@link SubjectKeyStore} (e.g. a {@link JdbcSubjectKeyStore} on
+ * <p>Tenant keys are stored by a {@link SubjectKeyStore} (e.g. a {@code JdbcSubjectKeyStore} on
  * {@code cripta_tenant_key}), encrypted with the application AEAD keyset, and cached for {@code cacheTtl}.
  *
  * <p>Formats: text {@code cripta1t:} + Base64url; binary {@code 0x02} + ciphertext.
@@ -27,7 +27,7 @@ public final class TenantCipher {
     /** The tenant's key was deleted, or the tenant never had one. */
     public static class TenantKeyMissingException extends CriptaException {
         public TenantKeyMissingException(String tenantId) {
-            super("Tenant " + tenantId + " has no key (forgotten or never written); its data cannot be decrypted");
+            super("Tenant has no key (forgotten or never written); its data cannot be decrypted");
         }
     }
 
@@ -39,7 +39,7 @@ public final class TenantCipher {
         }
     }
 
-    private final Keyring keyring;
+    private final transient Keyring keyring;
 
     public TenantCipher(KeyProvider keys, SubjectKeyStore store) {
         this(keys, store, Duration.ofSeconds(60), Clock.systemUTC());
@@ -68,7 +68,7 @@ public final class TenantCipher {
                 return null;
             }
             if (!isTenantValue(stored)) {
-                throw new CriptaException("Value for context '" + context + "' is not in cripta tenant format");
+                throw new CriptaException("Value is not in cripta tenant format");
             }
             byte[] ct;
             try {
@@ -96,7 +96,7 @@ public final class TenantCipher {
                 return null;
             }
             if (!isTenantValue(stored)) {
-                throw new CriptaException("Value for context '" + context + "' is not in cripta tenant format");
+                throw new CriptaException("Value is not in cripta tenant format");
             }
             return open(tenantId, Arrays.copyOfRange(stored, 1, stored.length), context);
         });
@@ -104,7 +104,7 @@ public final class TenantCipher {
 
     /**
      * Gives the tenant a new primary key. Existing values still decrypt; re-encrypt them with
-     * {@link ColumnMigrator#reencryptTenantValues} to stop depending on the old key.
+     * {@code ColumnMigrator#reencryptTenantValues} to stop depending on the old key.
      */
     public void rotate(String tenantId) {
         keyring.rotate(tenantId);
@@ -114,7 +114,7 @@ public final class TenantCipher {
      * Keeps only the tenant's primary key and returns how many older keys were removed. Each {@link #rotate} adds a
      * key, so this is what lets a tenant be rotated again and again. <strong>Irreversible:</strong> values still
      * under a removed key become unreadable, so first re-encrypt every value of the tenant, in every place that
-     * stores them ({@link ColumnMigrator#reencryptTenantValues}; with Hibernate, the tenant rotation job).
+     * stores them ({@code ColumnMigrator#reencryptTenantValues}; with Hibernate, the tenant rotation job).
      * <p>
      * In a cluster that is not enough: another node may still encrypt with a key it cached before the rotation, and
      * those writes would become unreadable. Pause the tenant's writes and rotations, let in-flight requests finish,
@@ -177,7 +177,7 @@ public final class TenantCipher {
             return keyring.aead(keyring.requireOwner(tenantId), true)
                     .encrypt(plaintext, keyring.associatedData(tenantId, context));
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Encryption failed for context '" + context + "'", e);
+            throw new CriptaException("Encryption failed", e);
         }
     }
 
@@ -191,8 +191,7 @@ public final class TenantCipher {
     }
 
     private static CriptaException failed(String context) {
-        return new CriptaException("Decryption failed for context '" + context
-                + "' (wrong tenant, wrong context or tampered value)");
+        return new CriptaException("Decryption failed (wrong tenant, wrong context or tampered value)");
     }
 
     @Override

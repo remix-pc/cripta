@@ -1,0 +1,8 @@
+.git
+**/target
+**/.env*
+**/*.asc
+**/*.gpg
+**/*.keyset.json
+**/settings*.xml
+**/*.master-key

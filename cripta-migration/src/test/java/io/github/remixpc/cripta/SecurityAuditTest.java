@@ -44,7 +44,7 @@ class SecurityAuditTest {
     }
 
     @Test
-    void a1_statusCountsTheCorruptedRowAndReencryptNamesIt() throws Exception {
+    void a1_statusCountsTheCorruptedRowWithoutExposingItsId() throws Exception {
         String url = "jdbc:h2:mem:audit-a1;DB_CLOSE_DELAY=-1";
         try (var c = java.sql.DriverManager.getConnection(url); var s = c.createStatement()) {
             s.execute("create table cliente (id bigint primary key, cpf varchar(500))");
@@ -57,7 +57,7 @@ class SecurityAuditTest {
 
         assertThat(migrator.status(spec).onOlderKeys()).isEqualTo(1);
         assertThatThrownBy(() -> migrator.reencrypt(spec)).isInstanceOf(CriptaException.class)
-                .hasMessageContaining("id=1");
+                .hasMessageContaining("cliente.cpf").hasMessageNotContaining("id=1").hasNoCause();
     }
 
     // ---- A2 (fixed): one malformed row in the key table no longer breaks status or re-wrap for the others ----

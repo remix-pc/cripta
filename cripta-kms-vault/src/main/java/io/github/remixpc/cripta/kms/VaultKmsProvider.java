@@ -58,36 +58,8 @@ public final class VaultKmsProvider implements KmsProvider {
         } catch (IllegalArgumentException e) {
             throw new CriptaException("VAULT_ADDR is not a valid URL");
         }
-        requireSecureTransport(base);
+        KmsProvider.requireSecureEndpoint(base);
         return new TransitAead(base, key, token);
-    }
-
-    /**
-     * The Vault token travels in a header, so plain http is only accepted on this machine (loopback), or when
-     * {@code CRIPTA_VAULT_ALLOW_HTTP=true} says the network is trusted.
-     */
-    private static void requireSecureTransport(URI base) {
-        String scheme = base.getScheme() == null ? "" : base.getScheme().toLowerCase(java.util.Locale.ROOT);
-        if (scheme.equals("https")) {
-            return;
-        }
-        if (!scheme.equals("http")) {
-            throw new CriptaException("VAULT_ADDR must be an https:// URL");
-        }
-        if (isLoopback(base.getHost()) || Boolean.parseBoolean(setting("CRIPTA_VAULT_ALLOW_HTTP"))) {
-            return;
-        }
-        throw new CriptaException("VAULT_ADDR uses plain http to another host, which would send the Vault token"
-                + " unencrypted. Use https://, or set CRIPTA_VAULT_ALLOW_HTTP=true on a trusted network.");
-    }
-
-    private static boolean isLoopback(String host) {
-        if (host == null) {
-            return false;
-        }
-        String h = host.toLowerCase(java.util.Locale.ROOT);
-        // Literal addresses only (no DNS lookup): 127.0.0.0/8, ::1, and the localhost name.
-        return h.equals("localhost") || h.matches("127(\\.\\d{1,3}){3}") || h.equals("[::1]") || h.equals("::1");
     }
 
     private static String setting(String name) {
@@ -96,10 +68,10 @@ public final class VaultKmsProvider implements KmsProvider {
     }
 
     private static final class TransitAead implements Aead {
-        private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-        private final URI base;
-        private final String key;
-        private final String token;
+        private final transient HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        private final transient URI base;
+        private final transient String key;
+        private final transient String token;
 
         TransitAead(URI base, String key, String token) {
             this.base = base;
@@ -147,10 +119,10 @@ public final class VaultKmsProvider implements KmsProvider {
                 }
                 throw new GeneralSecurityException("Vault Transit " + op + " returned no " + resultField);
             } catch (IOException e) {
-                throw new GeneralSecurityException("Vault unreachable", e);
+                throw new GeneralSecurityException("Vault unreachable");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new GeneralSecurityException("Interrupted", e);
+                throw new GeneralSecurityException("Interrupted");
             }
         }
 

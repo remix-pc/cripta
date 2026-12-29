@@ -1,5 +1,7 @@
 # Searching encrypted data
 
+For trusted Spring applications using the 2.0.0 starter, set `cripta.security.strict-mode=false`. Keep [relays](../e2ee.md) separate. Treat index values as sensitive metadata and restrict access to them.
+
 | Need | Use | Reveals |
 |---|---|---|
 | `where email = ?`, case-insensitive | `@BlindIndex` | which rows hold equal values |

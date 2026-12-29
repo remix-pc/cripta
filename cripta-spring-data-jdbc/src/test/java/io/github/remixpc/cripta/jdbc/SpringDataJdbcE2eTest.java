@@ -90,6 +90,6 @@ class SpringDataJdbcE2eTest {
         jdbc.update("update nota set texto = (select cpf from paciente where id = ?) where id = ?", p.id, nota.id());
 
         assertThatThrownBy(() -> notas.findById(nota.id())).isInstanceOf(CriptaException.class)
-                .hasMessageContaining("Nota.texto").hasMessageNotContaining("333");
+                .hasMessageContaining("Decryption failed").hasMessageNotContaining("Nota.texto").hasMessageNotContaining("333");
     }
 }

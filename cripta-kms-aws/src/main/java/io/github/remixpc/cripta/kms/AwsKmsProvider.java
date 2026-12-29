@@ -31,7 +31,13 @@ public final class AwsKmsProvider implements KmsProvider {
         var builder = KmsClient.builder().region(Region.of(parts[3]));
         String endpoint = System.getProperty("CRIPTA_AWS_KMS_ENDPOINT", System.getenv("CRIPTA_AWS_KMS_ENDPOINT"));
         if (endpoint != null && !endpoint.isBlank()) {
-            builder.endpointOverride(URI.create(endpoint));
+            try {
+                URI target = URI.create(endpoint);
+                KmsProvider.requireSecureEndpoint(target);
+                builder.endpointOverride(target);
+            } catch (IllegalArgumentException ignored) {
+                throw new CriptaException("Invalid AWS KMS endpoint");
+            }
         }
         try {
             return new AwsKmsClient(keyUri).withAwsKms(builder.build()).getAead(keyUri);

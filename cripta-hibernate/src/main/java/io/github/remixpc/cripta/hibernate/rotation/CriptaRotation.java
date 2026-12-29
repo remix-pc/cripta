@@ -87,7 +87,7 @@ public class CriptaRotation {
                 result.put("subjectKeys", subjects.keyWrapStatus());
             }
         } catch (RuntimeException e) {
-            result.put("error", e.getMessage());
+            result.put("error", "Rotation operation failed");
         }
         return result;
     }
@@ -131,7 +131,7 @@ public class CriptaRotation {
                     status.put("ownKeys", s.ownKeys());
                     status.put("upToDate", s.upToDate());
                 } catch (Exception e) {
-                    status.put("error", e.getMessage());
+                    status.put("error", "Rotation operation failed");
                 }
                 cached = new CachedStatus(status, clock.instant());
                 statusCache.put(key, cached);
@@ -258,8 +258,8 @@ public class CriptaRotation {
                         result.updated(), result.skipped());
             } catch (Exception e) {
                 failed = true;
-                progress.put(key, new ColumnProgress("failed", 0, 0, 0, e.getMessage()));
-                log.log(System.Logger.Level.WARNING, "cripta: {0} of {1} failed: {2}", verb, key, e.getMessage());
+                progress.put(key, new ColumnProgress("failed", 0, 0, 0, "Rotation operation failed"));
+                log.log(System.Logger.Level.WARNING, "cripta: {0} of {1} failed: {2}", verb, key, "Rotation operation failed");
             }
             statusCache.remove(key);
         }
@@ -288,8 +288,8 @@ public class CriptaRotation {
             progress.put(name, new ColumnProgress("done", n, n, 0, null));
             return true;
         } catch (RuntimeException e) {
-            progress.put(name, new ColumnProgress("failed", 0, 0, 0, e.getMessage()));
-            log.log(System.Logger.Level.WARNING, "cripta: re-wrapping " + name + " failed: {0}", e.getMessage());
+            progress.put(name, new ColumnProgress("failed", 0, 0, 0, "Rotation operation failed"));
+            log.log(System.Logger.Level.WARNING, "cripta: re-wrapping " + name + " failed: {0}", "Rotation operation failed");
             return false;
         }
     }

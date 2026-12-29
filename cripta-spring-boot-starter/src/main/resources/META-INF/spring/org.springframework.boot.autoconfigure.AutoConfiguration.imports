@@ -1,1 +1,2 @@
 io.github.remixpc.cripta.spring.CriptaAutoConfiguration
+io.github.remixpc.cripta.spring.StrictAutoConfiguration

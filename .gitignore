@@ -12,3 +12,4 @@ settings-security.xml
 *.gpg
 *.asc
 .mvn/settings.xml
+*.master-key

@@ -61,21 +61,21 @@ class TenantAndJsonTest {
         p.tags.addAll(List.of("vip", "fragil"));
         p.itens = Map.of("caneta", 3);
         p.codigo = "PED-" + tenant;
-        try (var s = sf.withOptions().tenantIdentifier(tenant).openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) tenant).openSession()) {
             s.inTransaction(tx -> s.persist(p));
         }
         return p.id;
     }
 
     private Object raw(String column, Long id) {
-        try (var s = sf.withOptions().tenantIdentifier("any").openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) "any").openSession()) {
             return s.createNativeQuery("select " + column + " from Pedido where id = :id", Object.class)
                     .setParameter("id", id).getSingleResult();
         }
     }
 
     private Pedido load(String tenant, Long id) {
-        try (var s = sf.withOptions().tenantIdentifier(tenant).openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) tenant).openSession()) {
             return s.find(Pedido.class, id);
         }
     }
@@ -116,12 +116,12 @@ class TenantAndJsonTest {
         Long id = save("acme");
         Object before = raw("endereco", id);
 
-        try (var s = sf.withOptions().tenantIdentifier("acme").openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) "acme").openSession()) {
             s.inTransaction(tx -> s.find(Pedido.class, id).obs = "entregar de tarde");
         }
         assertThat(raw("endereco", id)).isEqualTo(before);
 
-        try (var s = sf.withOptions().tenantIdentifier("acme").openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) "acme").openSession()) {
             s.inTransaction(tx -> s.find(Pedido.class, id).tags.add("novo"));
         }
         assertThat(load("acme", id).tags).containsExactly("vip", "fragil", "novo");
@@ -131,7 +131,7 @@ class TenantAndJsonTest {
     void strictModeRefusesValuesUnderTheApplicationKey() {
         Long id = save("acme");
         String appKeyValue = CriptaRegistry.fieldCipher().encrypt("plantada", "Pedido.obs");
-        try (var s = sf.withOptions().tenantIdentifier("any").openSession()) {
+        try (var s = sf.withOptions().tenantIdentifier((Object) "any").openSession()) {
             s.inTransaction(tx -> s.createNativeMutationQuery("update Pedido set obs = :v where id = :id")
                     .setParameter("v", appKeyValue).setParameter("id", id).executeUpdate());
         }

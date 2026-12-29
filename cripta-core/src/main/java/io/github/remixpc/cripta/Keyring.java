@@ -29,7 +29,7 @@ final class Keyring {
 
     private static final Pattern ENCRYPTED_KEYSET = Pattern.compile("\"encryptedKeyset\"\\s*:\\s*\"([^\"]+)\"");
 
-    private final Aead keyEncryptionKey;
+    private final transient Aead keyEncryptionKey;
     private final int keyEncryptionPrimaryId;
     private final SubjectKeyStore store;
     private final String domain;
@@ -38,7 +38,7 @@ final class Keyring {
     private final Function<String, CriptaException> missing;
     private final java.util.function.Predicate<String> mayCreate;
     private final Function<String, CriptaException> refused;
-    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    private final transient Map<String, Cached> cache = new ConcurrentHashMap<>();
 
     Keyring(KeyProvider keys, SubjectKeyStore store, String domain, Duration cacheTtl, Clock clock,
             Function<String, CriptaException> missing) {
@@ -70,7 +70,7 @@ final class Keyring {
         try {
             return Primitives.tinkKeyId(ciphertext, offset) == load(requireOwner(owner), false).primaryKeyId();
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Could not read the key of " + describe(owner), e);
+            throw new CriptaException("Could not read the key of " + domain, e);
         }
     }
 
@@ -115,10 +115,10 @@ final class Keyring {
                     return;
                 }
             } catch (GeneralSecurityException e) {
-                throw new CriptaException("Could not rotate the key of " + describe(owner), e);
+                throw new CriptaException("Could not rotate the key of " + domain, e);
             }
         }
-        throw new CriptaException("The key of " + describe(owner) + " kept changing; try again");
+        throw new CriptaException("The key of " + domain + " kept changing; try again");
     }
 
     /**
@@ -161,7 +161,7 @@ final class Keyring {
 
     /**
      * Removes every key of the owner's keyset except the primary one. Values encrypted with the removed keys become
-     * unreadable, so re-encrypt the owner's values first (e.g. {@link ColumnMigrator#reencryptTenantValues}).
+     * unreadable, so re-encrypt the owner's values first (e.g. {@code ColumnMigrator#reencryptTenantValues}).
      * Returns how many keys were removed.
      */
     int removeOlderKeys(String owner) {
@@ -176,7 +176,7 @@ final class Keyring {
                     expectedPrimary = primary;
                 } else if (expectedPrimary != primary) {
                     // A concurrent rotation: values were re-encrypted for the old primary, which would now be removed.
-                    throw new CriptaException("The key of " + describe(owner) + " was rotated while its older keys"
+                    throw new CriptaException("The key of " + domain + " was rotated while its older keys"
                             + " were being removed; nothing was removed. Re-encrypt its values, then try again.");
                 }
                 KeysetHandle.Builder builder = KeysetHandle.newBuilder(current);
@@ -195,10 +195,10 @@ final class Keyring {
                     return removed;
                 }
             } catch (GeneralSecurityException e) {
-                throw new CriptaException("Could not remove older keys of " + describe(owner), e);
+                throw new CriptaException("Could not remove older keys of " + domain, e);
             }
         }
-        throw new CriptaException("The key of " + describe(owner) + " kept changing; try again");
+        throw new CriptaException("The key of " + domain + " kept changing; try again");
     }
 
     KeyWrapStatus wrapStatus(int batchSize) {
@@ -251,11 +251,6 @@ final class Keyring {
 
     private byte[] keysetAssociatedData(String owner) {
         return Primitives.associatedData(domain + "-keyset", requireOwner(owner));
-    }
-
-    /** Tenant ids appear in messages; subject ids may be personal data (a CPF, an e-mail), so they never do. */
-    private String describe(String owner) {
-        return "tenant".equals(domain) ? "tenant " + owner : domain;
     }
 
     String requireOwner(String owner) {

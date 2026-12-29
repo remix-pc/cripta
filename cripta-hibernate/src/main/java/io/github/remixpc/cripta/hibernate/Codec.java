@@ -46,6 +46,10 @@ enum Codec {
     }
 
     Object fromText(String text) {
-        return text == null ? null : fromText.apply(text);
+        try {
+            return text == null ? null : fromText.apply(text);
+        } catch (RuntimeException ignored) {
+            throw new io.github.remixpc.cripta.CriptaException("Cannot decode protected field");
+        }
     }
 }

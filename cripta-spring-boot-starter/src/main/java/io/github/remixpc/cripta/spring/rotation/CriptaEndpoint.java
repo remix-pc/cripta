@@ -2,7 +2,7 @@ package io.github.remixpc.cripta.spring.rotation;
 
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
-import org.springframework.boot.actuate.endpoint.annotation.Selector;
+
 import org.springframework.boot.actuate.endpoint.annotation.WriteOperation;
 import org.jspecify.annotations.Nullable;
 
@@ -39,18 +39,26 @@ public class CriptaEndpoint {
      * {@code {"job": "reindex"}}, recomputing every blind and search index (after rotating MAC).
      */
     @WriteOperation
+    public Map<String, Object> runJob(@Nullable String job, @Nullable String tenant) {
+        if ("rotate-tenant".equals(job)) {
+            if (tenant == null || tenant.isBlank()) throw new IllegalArgumentException("Missing tenant");
+            return rotateTenant(tenant);
+        }
+        if (tenant != null) throw new IllegalArgumentException("A tenant requires rotate-tenant");
+        return reencrypt(job);
+    }
+
     public Map<String, Object> reencrypt(@Nullable String job) {
         boolean started = switch (job == null || job.isBlank() ? "reencrypt" : job) {
             case "reencrypt" -> rotation.startReencrypt();
             case "reindex" -> rotation.startReindex();
-            default -> throw new IllegalArgumentException("job must be reencrypt or reindex");
+            default -> throw new IllegalArgumentException("job must be reencrypt, reindex or rotate-tenant");
         };
         return Map.of("started", started, "job", rotation.job());
     }
 
-    /** {@code POST /actuator/cripta/{tenant}}: new key for the tenant, then re-encrypts its rows in the background. */
-    @WriteOperation
-    public Map<String, Object> rotateTenant(@Selector String tenant) {
+    /** Send tenant identifiers in the POST body so they stay out of access-log paths. */
+    public Map<String, Object> rotateTenant(String tenant) {
         boolean started = rotation.startTenantRotation(tenant);
         return Map.of("started", started, "job", rotation.job());
     }

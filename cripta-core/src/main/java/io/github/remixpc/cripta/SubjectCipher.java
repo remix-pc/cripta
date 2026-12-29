@@ -48,7 +48,7 @@ public final class SubjectCipher {
         }
     }
 
-    private final Keyring keyring;
+    private final transient Keyring keyring;
 
     public SubjectCipher(KeyProvider keys, SubjectKeyStore store) {
         this(keys, store, Duration.ofSeconds(60), Clock.systemUTC());
@@ -72,7 +72,7 @@ public final class SubjectCipher {
                     associatedData(subjectId, context));
             return TEXT_PREFIX + B64.encodeToString(ct);
         } catch (GeneralSecurityException e) {
-            throw new CriptaException("Encryption failed for context '" + context + "'", e);
+            throw new CriptaException("Encryption failed", e);
         }
     }
 
@@ -88,15 +88,14 @@ public final class SubjectCipher {
             return null;
         }
         if (!stored.startsWith(TEXT_PREFIX)) {
-            throw new CriptaException("Value for context '" + context + "' is not in cripta subject format");
+            throw new CriptaException("Value is not in cripta subject format");
         }
         try {
             byte[] pt = aead(subjectId, false).decrypt(B64D.decode(stored.substring(TEXT_PREFIX.length())),
                     associatedData(subjectId, context));
             return new String(pt, StandardCharsets.UTF_8);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw new CriptaException("Decryption failed for context '" + context
-                    + "' (wrong subject, wrong context or tampered value)");
+            throw new CriptaException("Decryption failed (wrong subject, wrong context or tampered value)");
         }
     }
 

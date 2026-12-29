@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** A multi-tenant app: cripta.tenants.enabled=true and a TenantResolver bean (here a field set by the test). */
-@SpringBootTest
+@SpringBootTest(properties = "cripta.security.strict-mode=false")
 @Testcontainers
 class TenantE2eTest {
 
@@ -122,7 +122,7 @@ class TenantE2eTest {
         String acmeBefore = raw("observacao", acme);
         String globexBefore = raw("observacao", globex);
 
-        assertThat(criptaEndpoint.rotateTenant("acme-rot").get("started")).isEqualTo(true);
+        assertThat(criptaEndpoint.runJob("rotate-tenant", "acme-rot").get("started")).isEqualTo(true);
         long deadline = System.currentTimeMillis() + 30_000;
         while (!java.util.Set.of("done", "failed").contains(rotation.job().state())) {
             assertThat(System.currentTimeMillis()).isLessThan(deadline);

@@ -67,12 +67,20 @@ public interface JsonSupport {
 
         @Override
         public String write(Object value) {
-            return mapper.writeValueAsString(value);
+            try {
+                return mapper.writeValueAsString(value);
+            } catch (RuntimeException ignored) {
+                throw new CriptaException("Cannot convert protected JSON");
+            }
         }
 
         @Override
         public Object read(String json, Type type) {
-            return mapper.readValue(json, mapper.getTypeFactory().constructType(type));
+            try {
+                return mapper.readValue(json, mapper.getTypeFactory().constructType(type));
+            } catch (RuntimeException ignored) {
+                throw new CriptaException("Cannot convert protected JSON");
+            }
         }
     }
 
@@ -88,7 +96,7 @@ public interface JsonSupport {
         public String write(Object value) {
             try {
                 return mapper.writeValueAsString(value);
-            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
                 throw new CriptaException("Could not write @Encrypted value as JSON", e);
             }
         }
@@ -97,7 +105,7 @@ public interface JsonSupport {
         public Object read(String json, Type type) {
             try {
                 return mapper.readValue(json, mapper.getTypeFactory().constructType(type));
-            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException e) {
                 throw new CriptaException("Could not read @Encrypted JSON value", e);
             }
         }

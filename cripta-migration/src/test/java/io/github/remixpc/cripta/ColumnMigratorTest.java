@@ -23,6 +23,17 @@ class ColumnMigratorTest {
         return () -> DriverManager.getConnection(url);
     }
 
+    @Test
+    void jdbcFailuresDoNotPropagateDriverPayloads() {
+        var migration = new ColumnMigrator(() -> {
+            throw new java.sql.SQLException("BOUNDARY_PRIVATE_947");
+        }, new FieldCipher(v1), null, null, 5);
+        var spec = new ColumnMigrator.ReencryptSpec("cliente", "id", "cpf", "Cliente.cpf",
+                ColumnMigrator.Mode.RANDOMIZED, false, false);
+        assertThatThrownBy(() -> migration.status(spec)).isInstanceOf(java.sql.SQLException.class)
+                .hasMessageNotContaining("BOUNDARY_PRIVATE_947").hasNoCause();
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         url = "jdbc:h2:mem:migr" + DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1";

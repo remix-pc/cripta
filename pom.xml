@@ -6,10 +6,10 @@
 
   <groupId>io.github.remix-pc</groupId>
   <artifactId>cripta-parent</artifactId>
-  <version>1.3.0</version>
+  <version>2.0.0</version>
   <packaging>pom</packaging>
   <name>cripta</name>
-  <description>Safe, boring field-level encryption for Java and JPA, built on Google Tink.</description>
+  <description>End-to-end message encryption and field encryption for Java applications, built on Google Tink.</description>
   <url>https://github.com/remix-pc/cripta</url>
   <licenses>
     <license>
@@ -31,6 +31,11 @@
 
   <modules>
     <module>cripta-core</module>
+    <module>cripta-passwords</module>
+    <module>cripta-migration</module>
+    <module>cripta-envelope</module>
+    <module>cripta-testing</module>
+    <module>cripta-e2ee</module>
     <module>cripta-hibernate</module>
     <module>cripta-jackson</module>
     <module>cripta-jackson2</module>
@@ -64,6 +69,31 @@
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-e2ee</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-testing</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-envelope</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-migration</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.remix-pc</groupId>
+        <artifactId>cripta-passwords</artifactId>
+        <version>${project.version}</version>
+      </dependency>
       <dependency>
         <groupId>io.github.remix-pc</groupId>
         <artifactId>cripta-core</artifactId>
@@ -140,7 +170,7 @@
   </build>
   <!--
     Maven Central: ./mvnw -P release deploy (needs a Central Portal token in ~/.m2/settings.xml as server
-    "central" and a GPG key). cripta-sample is never published.
+    "central" and a GPG key). Sample, benchmarks and Quarkus integration tests are excluded from publication.
   -->
   <profiles>
     <profile>

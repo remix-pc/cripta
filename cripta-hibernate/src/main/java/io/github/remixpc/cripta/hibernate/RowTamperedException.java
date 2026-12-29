@@ -6,7 +6,7 @@ import io.github.remixpc.cripta.CriptaException;
 public class RowTamperedException extends CriptaException {
     /** The row {@code id} of {@code entity} failed its row tag check. */
     public RowTamperedException(String entity, Object id) {
-        super("Row integrity check failed for " + entity + " id=" + id
+        super("Row integrity check failed for " + entity
                 + ": encrypted values were swapped with another row or changed outside the application");
     }
 }
